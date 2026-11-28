@@ -403,10 +403,19 @@ def main():
         raise FileNotFoundError(texture_path)
 
     reset_scene()
-    # Blender 5 removed several FBX operator flags used by earlier releases.
-    # The file contains no source animation, so importing with the stable filepath
-    # argument is sufficient and avoids version-specific operator properties.
-    bpy.ops.import_scene.fbx(filepath=fbx_path)
+    # Blender 5 uses the native C++/ufbx importer by default. It avoids a
+    # broken legacy Python importer in the packaged Ubuntu Blender 5.0.1 build.
+    if hasattr(bpy.ops.wm, "fbx_import"):
+        bpy.ops.wm.fbx_import(
+            filepath=fbx_path,
+            use_anim=False,
+            use_custom_normals=True,
+            use_custom_props=True,
+            validate_meshes=True,
+        )
+    else:
+        # Compatibility path for Blender versions without the native importer.
+        bpy.ops.import_scene.fbx(filepath=fbx_path, use_anim=False)
 
     imported_objects = list(bpy.context.scene.objects)
     meshes = [obj for obj in imported_objects if obj.type == "MESH"]
