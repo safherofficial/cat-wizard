@@ -26,19 +26,27 @@ test('symmetric glyph path aims at its geometric center', () => {
 });
 
 test('resampling keeps aim stable when pointer samples are unevenly spaced', () => {
-  const evenlySpaced = Array.from({ length: 41 }, (_, index) => ({
+  const horizontal = Array.from({ length: 21 }, (_, index) => ({
     x: index * 5,
-    y: 100 + Math.sin(index / 40 * Math.PI * 2) * 45
+    y: 100
   }));
+  const vertical = Array.from({ length: 21 }, (_, index) => ({
+    x: 100,
+    y: 100 + index * 5
+  })).slice(1);
+  const evenlySpaced = [...horizontal, ...vertical];
   const uneven = [
     evenlySpaced[0],
-    ...evenlySpaced.slice(1, 7),
-    evenlySpaced[7],
+    evenlySpaced[3],
+    evenlySpaced[12],
+    evenlySpaced[20],
+    evenlySpaced[26],
+    evenlySpaced[34],
     evenlySpaced[40]
   ];
   const a = gestureAimScreenPoint(evenlySpaced);
   const b = gestureAimScreenPoint(uneven);
-  assert.ok(Math.hypot(a.x - b.x, a.y - b.y) < 7);
+  assert.ok(Math.hypot(a.x - b.x, a.y - b.y) < .01);
 });
 
 test('a single-point path remains a valid live preview position', () => {
