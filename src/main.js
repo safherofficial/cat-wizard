@@ -481,7 +481,7 @@ class FrogWizardGame {
 
   frame(){
     // Preserve elapsed time on low-refresh devices while keeping simulation
-    // steps small enough for stable movement, impacts, and movement and impacts.
+    // steps small enough for stable movement, impacts, and particle updates.
     this.clock.update();
     const frameDelta=Math.min(this.clock.getDelta(),.25);
     const stepCount=Math.max(1,Math.ceil(frameDelta/.05));
