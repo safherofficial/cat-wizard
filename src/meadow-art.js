@@ -526,7 +526,7 @@ function addGiantMushroomPatches(game){
       const x=centerX+offsetX+(random()-.5)*.24;
       const z=centerZ+offsetZ+(random()-.5)*.24;
       const baseY=-.12+terrainRelief(x,z);
-      const height=(.88+random()*.62)*(index===2?1.2:1);
+      const height=(1.15+random()*.7)*(index===2?1.15:1);
       const radius=sizes[index]*(.82+random()*.25);
       const capY=baseY+height;
       const stemWidth=.82+random()*.24;
