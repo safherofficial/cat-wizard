@@ -23,6 +23,65 @@ function distanceToPath(x,z){
   return d;
 }
 
+// Keep the entire playable footprint level: player grounding, collisions and
+// the spell-drawing plane intentionally continue to use their existing height.
+const PLAYABLE_TERRAIN_BOUNDS = Object.freeze({ x: 16.9, z: 12.45 });
+
+function smoothstep(edge0, edge1, value) {
+  const t = clamp((value - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+function terrainPeak(x, z, centerX, centerZ, radiusX, radiusZ) {
+  const dx = (x - centerX) / radiusX;
+  const dz = (z - centerZ) / radiusZ;
+  return Math.exp(-.5 * (dx * dx + dz * dz));
+}
+
+/**
+ * Height offset for the landscape outside the playable meadow.
+ * The smooth boundary mask prevents any height change under the player area.
+ */
+export function terrainRelief(x, z) {
+  const outside = Math.max(
+    Math.abs(x) - PLAYABLE_TERRAIN_BOUNDS.x,
+    Math.abs(z) - PLAYABLE_TERRAIN_BOUNDS.z
+  );
+  const blend = smoothstep(0, 8.5, outside);
+  if (blend <= 0) return 0;
+
+  const rolling =
+    .30 * Math.sin(x * .17 + z * .06) +
+    .26 * Math.cos(z * .20 - x * .09) +
+    .14 * Math.sin((x - z) * .27);
+
+  const distantRidges =
+    1.15 * terrainPeak(x, z, -24, -17, 8, 6) +
+    1.40 * terrainPeak(x, z, 0, -23, 10, 5.5) +
+    1.05 * terrainPeak(x, z, 24, -15, 8, 7) +
+    .90 * terrainPeak(x, z, -27, 4, 7, 9) +
+    1.00 * terrainPeak(x, z, 27, 6, 8, 9);
+
+  return Math.min(3.2, Math.max(0, blend * (.95 + rolling + distantRidges)));
+}
+
+function makeTerrainGeometry(width, depth, widthSegments, depthSegments, offsetX = 0, offsetZ = 0) {
+  const geometry = new THREE.PlaneGeometry(width, depth, widthSegments, depthSegments);
+  const positions = geometry.attributes.position;
+
+  for (let i = 0; i < positions.count; i++) {
+    const worldX = positions.getX(i) + offsetX;
+    // PlaneGeometry is rotated -90° around X below, so local Y maps to -Z.
+    const worldZ = -positions.getY(i) + offsetZ;
+    positions.setZ(i, terrainRelief(worldX, worldZ));
+  }
+
+  positions.needsUpdate = true;
+  geometry.computeVertexNormals();
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
 function meadowTexture(){
   const canvas=document.createElement('canvas');canvas.width=2048;canvas.height=1536;
   const ctx=canvas.getContext('2d');
@@ -322,12 +381,15 @@ function addWater(game){
 export function buildMeadowArena(game){
   game.treeTops=[];game.windmills=[];game.windShaders=[];game.effectsGround=[];
   const ground=new THREE.Mesh(
-    new THREE.PlaneGeometry(40,30),
+    makeTerrainGeometry(40,30,96,72),
     new THREE.MeshStandardMaterial({map:meadowTexture(),roughness:1,metalness:0})
   );
   ground.rotation.x=-Math.PI/2;ground.position.y=-.09;ground.receiveShadow=true;game.scene.add(ground);
 
-  const outerGrass=new THREE.Mesh(new THREE.PlaneGeometry(70,54),new THREE.MeshStandardMaterial({color:'#6e9862',roughness:1}));
+  const outerGrass=new THREE.Mesh(
+    makeTerrainGeometry(70,54,168,130,0,-4),
+    new THREE.MeshStandardMaterial({color:'#6e9862',roughness:1})
+  );
   outerGrass.rotation.x=-Math.PI/2;outerGrass.position.set(0,-.12,-4);outerGrass.receiveShadow=true;game.scene.add(outerGrass);
 
   // A low, broken ring of old stones makes a natural magical clearing, not a boxed arena.
