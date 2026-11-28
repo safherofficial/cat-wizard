@@ -20,7 +20,13 @@
       <div class="hud-card"><span class="hud-label">OBJECTS SHATTERED</span><strong id="object-value">0 / 12</strong></div>
     </div>
     <div class="game-bottomline"><div class="status-indicator"><span></span><p id="game-status">The meadow is waiting for its Frog Wizard.</p></div><div class="cast-counter">CASTS <strong id="cast-count">00</strong></div></div>
-    <div class="loading-screen" id="loading-screen"><div class="loading-mark">✧</div><div class="loading-title">Opening the spell chamber</div><div class="loading-meter"><span></span></div><div class="loading-caption">Preparing the old hall</div></div>
+    <div class="loading-screen" id="loading-screen" role="status" aria-live="polite">
+      <div class="loading-mark">✧</div>
+      <div class="loading-title" id="loading-title">Summoning Frog Wizard</div>
+      <div class="loading-meter" id="loading-meter" aria-hidden="true"><span id="loading-meter-fill"></span></div>
+      <div class="loading-caption" id="loading-caption">Downloading character model and textures</div>
+      <button class="loading-retry" id="loading-retry" type="button" hidden>RETRY MODEL ↻</button>
+    </div>
   </div>
   <div class="game-footnote"><span>WEBGL RENDERED · THREE.JS</span><span>DESKTOP + TOUCH INPUT</span></div>
 </section>
