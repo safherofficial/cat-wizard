@@ -573,25 +573,48 @@ class FrogWizardGame {
   }
 
   drawStroke() {
-    if (this.strokeLine) {
-      this.scene.remove(this.strokeLine);
-      this.strokeLine.geometry.dispose();
-      this.strokeLine.material.dispose();
-      this.strokeLine = null;
+    if (!this.strokeLine) {
+      this.strokeCapacity = 128;
+      this.strokeRenderedPoints = 0;
+      const geometry = new THREE.BufferGeometry();
+      const positions = new THREE.BufferAttribute(new Float32Array(this.strokeCapacity * 3), 3);
+      positions.setUsage(THREE.DynamicDrawUsage);
+      geometry.setAttribute('position', positions);
+      geometry.setDrawRange(0, 0);
+
+      this.strokeLine = new THREE.Line(
+        geometry,
+        new THREE.LineBasicMaterial({ color: '#bcefff', transparent: true, opacity: .95 })
+      );
+      this.strokeLine.frustumCulled = false;
+      this.scene.add(this.strokeLine);
+    }
+
+    const geometry = this.strokeLine.geometry;
+    if (this.stroke.length > this.strokeCapacity) {
+      const nextCapacity = Math.max(this.stroke.length, this.strokeCapacity * 2);
+      const previous = geometry.getAttribute('position');
+      const expanded = new Float32Array(nextCapacity * 3);
+      expanded.set(previous.array);
+      const positions = new THREE.BufferAttribute(expanded, 3);
+      positions.setUsage(THREE.DynamicDrawUsage);
+      geometry.setAttribute('position', positions);
+      this.strokeCapacity = nextCapacity;
+    }
+
+    const positions = geometry.getAttribute('position');
+    for (let index = this.strokeRenderedPoints; index < this.stroke.length; index++) {
+      const worldPoint = this.screenToWorld(this.stroke[index]);
+      positions.setXYZ(index, worldPoint.x, worldPoint.y, worldPoint.z);
+    }
+
+    if (this.stroke.length > this.strokeRenderedPoints) {
+      positions.needsUpdate = true;
+      geometry.setDrawRange(0, this.stroke.length);
+      this.strokeRenderedPoints = this.stroke.length;
     }
 
     this.updateAimPreview();
-    if (this.stroke.length < 2) return;
-
-    const geometry = new THREE.BufferGeometry().setFromPoints(
-      this.stroke.map(point => this.screenToWorld(point))
-    );
-    this.strokeLine = new THREE.Line(
-      geometry,
-      new THREE.LineBasicMaterial({ color: '#bcefff', transparent: true, opacity: .95 })
-    );
-    this.strokeLine.frustumCulled = false;
-    this.scene.add(this.strokeLine);
   }
 
   clearGestureStroke() {
@@ -602,6 +625,8 @@ class FrogWizardGame {
       this.strokeLine = null;
     }
     this.stroke = [];
+    this.strokeCapacity = 0;
+    this.strokeRenderedPoints = 0;
     if (this.aimPreview) this.aimPreview.visible = false;
   }
 
