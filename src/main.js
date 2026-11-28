@@ -4,6 +4,7 @@ import { clone as cloneSkinnedModel } from 'three/addons/utils/SkeletonUtils.js'
 import { buildLighting as buildArtLighting, buildArena as buildArtArena, buildFrogWizardFallback, animateWorld } from './world-art.js';
 import { recognizeGesture, SPELLS } from './gesture.js';
 import { cameraRelativeMovement } from './camera-controls.js';
+import { WorldStreamer, WORLD_RADIUS_METERS } from './world-stream.js';
 import './style.css';
 
 const W = 26, D = 15, clamp = (v,a,b) => Math.max(a,Math.min(b,v));
@@ -45,8 +46,8 @@ class FrogWizardGame {
     this.canvas = canvas;
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#83d1ed');
-    this.scene.fog = new THREE.Fog('#b9e2e8',42,92);
-    this.camera = new THREE.PerspectiveCamera(48,1,.1,120);
+    this.scene.fog = new THREE.Fog('#b9e2e8',420,980);
+    this.camera = new THREE.PerspectiveCamera(48,1,.1,1080);
     this.camera.position.set(0,20,20);
     this.cameraLook = new THREE.Vector3(0,0,-2);
     // Orbit defaults reproduce the existing follow-camera framing.
@@ -93,7 +94,11 @@ class FrogWizardGame {
     this.restore = null;
     this.buildLighting();
     this.buildArena();
+    this.worldStreamer = new WorldStreamer(this.scene);
     this.buildPlayer();
+    this.worldStreamer.update(this.player.position.x,this.player.position.z);
+    this.player.position.y=this.worldStreamer.getHeightAt(this.player.position.x,this.player.position.z)+.09;
+    this.worldHudElapsed=0;
     this.bindInput();
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(canvas.parentElement);
@@ -454,9 +459,25 @@ class FrogWizardGame {
 
   screenToWorld(p) {
     const r=this.canvas.getBoundingClientRect(),ndc=new THREE.Vector2(((p.x-r.left)/r.width)*2-1,-(((p.y-r.top)/r.height)*2-1));
-    this.raycaster.setFromCamera(ndc,this.camera);const hit=new THREE.Vector3();
-    if(!this.raycaster.ray.intersectPlane(this.groundPlane,hit))return new THREE.Vector3(this.player.position.x,.12,this.player.position.z);
-    hit.x=clamp(hit.x,-17.5,17.5);hit.z=clamp(hit.z,-13,13);hit.y=.12;return hit;
+    this.raycaster.setFromCamera(ndc,this.camera);
+    const terrainTargets=[
+      ...(this.meadowTerrainMeshes||[]),
+      ...(this.worldStreamer?.getTerrainMeshes()||[])
+    ];
+    const intersections=this.raycaster.intersectObjects(terrainTargets,false);
+    if(intersections.length){
+      const point=intersections[0].point.clone();
+      point.y+=.12;
+      return point;
+    }
+    const playerY=this.player?.position.y||0;
+    const fallbackPlane=new THREE.Plane(new THREE.Vector3(0,1,0),-playerY);
+    const hit=new THREE.Vector3();
+    if(!this.raycaster.ray.intersectPlane(fallbackPlane,hit)){
+      return new THREE.Vector3(this.player.position.x,playerY+.12,this.player.position.z);
+    }
+    hit.y=this.worldStreamer.getHeightAt(hit.x,hit.z)+.12;
+    return hit;
   }
 
   drawStroke() {
@@ -593,6 +614,16 @@ class FrogWizardGame {
     if (last) last.textContent = this.lastSpell;
     if (count) count.textContent = String(this.castCount).padStart(2, '0');
   }
+  updateWorldReadout() {
+    const position=document.getElementById('world-position');
+    const range=document.getElementById('world-range');
+    if(!position||!range||!this.player)return;
+    const x=Math.round(this.player.position.x);
+    const z=Math.round(this.player.position.z);
+    const distance=Math.hypot(this.player.position.x,this.player.position.z);
+    position.textContent='X '+x.toLocaleString('en-US')+' m  ·  Z '+z.toLocaleString('en-US')+' m';
+    range.textContent=(distance/1000).toFixed(2)+' km / 30.00 km radius';
+  }
   updatePlayer(dt){
     if(this.frogActionLock>0)this.frogActionLock=Math.max(0,this.frogActionLock-dt);
     const input = new THREE.Vector2();
@@ -608,9 +639,27 @@ class FrogWizardGame {
     if (m.lengthSq() > 1) m.normalize();
     const targetSpeed=this.keys.has('shift')?7:5.2;
     this.playerMove.lerp(m.multiplyScalar(targetSpeed),1-Math.exp(-dt*12));
-    this.player.position.x=clamp(this.player.position.x+this.playerMove.x*dt,-16.7,16.7);
-    this.player.position.z=clamp(this.player.position.z+this.playerMove.y*dt,-12.2,12.2);
-    for(const obstacle of this.obstacles){
+
+    // The world uses metric coordinates: 1 unit = 1 metre, with a circular 30 km radius.
+    let nextX=this.player.position.x+this.playerMove.x*dt;
+    let nextZ=this.player.position.z+this.playerMove.y*dt;
+    const maxRadius=WORLD_RADIUS_METERS-(this.playerCollisionRadius||.5);
+    const proposedRadius=Math.hypot(nextX,nextZ);
+    if(proposedRadius>maxRadius){
+      const scale=maxRadius/proposedRadius;
+      nextX*=scale;nextZ*=scale;
+      const nx=nextX/maxRadius,nz=nextZ/maxRadius;
+      const outward=this.playerMove.x*nx+this.playerMove.y*nz;
+      if(outward>0){
+        this.playerMove.x-=nx*outward;
+        this.playerMove.y-=nz*outward;
+      }
+    }
+    this.player.position.x=nextX;
+    this.player.position.z=nextZ;
+
+    const nearbyWorldTrees=this.worldStreamer.getNearbyColliders(nextX,nextZ,18);
+    for(const obstacle of [...this.obstacles,...nearbyWorldTrees]){
       if(obstacle.destroyed)continue;
       const ox=obstacle.fixed?obstacle.x:obstacle.group.position.x;
       const oz=obstacle.fixed?obstacle.z:obstacle.group.position.z;
@@ -622,8 +671,15 @@ class FrogWizardGame {
         this.player.position.z=oz+nz*minimum;
       }
     }
-    this.player.position.x=clamp(this.player.position.x,-16.7,16.7);
-    this.player.position.z=clamp(this.player.position.z,-12.2,12.2);
+
+    const finalRadius=Math.hypot(this.player.position.x,this.player.position.z);
+    if(finalRadius>maxRadius){
+      const scale=maxRadius/finalRadius;
+      this.player.position.x*=scale;
+      this.player.position.z*=scale;
+    }
+    this.worldStreamer.update(this.player.position.x,this.player.position.z);
+    this.player.position.y=this.worldStreamer.getHeightAt(this.player.position.x,this.player.position.z)+.09;
     if (this.characterRoot) {
       const moving = this.playerMove.length() > .24;
       if (moving) this.characterRoot.rotation.y = Math.atan2(this.playerMove.x, this.playerMove.y);
@@ -692,6 +748,8 @@ class FrogWizardGame {
       this.updateEffects(dt);
     }
     this.updateCamera(frameDelta);
+    this.worldHudElapsed+=frameDelta;
+    if(this.worldHudElapsed>=.2){this.worldHudElapsed=0;this.updateWorldReadout();}
     this.renderer.render(this.scene,this.camera);
     if (this.loadingCompletionPending && this.frogModel && this.frogRoot?.parent === this.player) {
       this.loadingCompletionPending = false;
@@ -704,6 +762,7 @@ class FrogWizardGame {
     this.resizeObserver.disconnect();
     this.clock.dispose();
     this.glowTexture.dispose();
+    this.worldStreamer?.dispose();
     if(this.frogRoot)disposeObjectTree(this.frogRoot);
     this.renderer.dispose();
   }
@@ -723,7 +782,15 @@ function boot(){
       camera: { yaw: game.cameraYaw, pitch: game.cameraPitch, orbiting: game.cameraPointer !== null },
       props: { destroyed: game.propsDestroyed, total: game.props.length },
       loading: game.modelLoadState,
-      world: { time: game.worldTime, timeScale: game.timeScale, casts: game.castCount }
+      world: {
+        time: game.worldTime,
+        timeScale: game.timeScale,
+        casts: game.castCount,
+        radiusMeters: WORLD_RADIUS_METERS,
+        metersPerUnit: 1,
+        loadedChunks: game.worldStreamer.loadedChunkCount,
+        position: { x: game.player.position.x, z: game.player.position.z }
+      }
     });
   }
   window.addEventListener('beforeunload',()=>game.dispose(),{once:true});
