@@ -220,7 +220,7 @@ function makeTreeRecords(chunkX, chunkZ) {
       trunkWidth: .2 + random() * .16,
       color: treePalette[Math.floor(random() * treePalette.length)]
     });
-    colliders.push({ x, z, radius: .72 + crownWidth * .04 });
+    colliders.push({ x, z, radius: .72 + crownWidth * .04, fixed: true });
   }
   return { trees, colliders };
 }
