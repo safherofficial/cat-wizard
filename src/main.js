@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinnedModel } from 'three/addons/utils/SkeletonUtils.js';
 import { buildLighting as buildArtLighting, buildArena as buildArtArena, buildFrogWizardFallback, animateWorld } from './world-art.js';
 import { recognizeGesture, SPELLS } from './gesture.js';
+import { cameraRelativeMovement } from './camera-controls.js';
 import './style.css';
 
 const W = 26, D = 15, clamp = (v,a,b) => Math.max(a,Math.min(b,v));
@@ -48,6 +49,14 @@ class FrogWizardGame {
     this.camera = new THREE.PerspectiveCamera(48,1,.1,120);
     this.camera.position.set(0,20,20);
     this.cameraLook = new THREE.Vector3(0,0,-2);
+    // Orbit defaults reproduce the existing follow-camera framing.
+    this.cameraYaw = 0;
+    this.cameraPitch = Math.atan2(6.05,10.25);
+    this.cameraDistance = Math.hypot(6.05,10.25);
+    this.cameraPointer = null;
+    this.cameraLastPointer = null;
+    this.cameraSensitivity = .0042;
+    this.cameraPitchLimits = { min: THREE.MathUtils.degToRad(14), max: THREE.MathUtils.degToRad(66) };
     this.camera.lookAt(this.cameraLook);
     this.raycaster = new THREE.Raycaster();
     this.groundPlane = new THREE.Plane(new THREE.Vector3(0,1,0),-.05);
@@ -70,6 +79,8 @@ class FrogWizardGame {
     this.stroke = [];
     this.strokeLine = null;
     this.spellPointer = null;
+    this.cameraPointer = null;
+    this.cameraLastPointer = null;
     this.movePointer = null;
     this.moveOrigin = null;
     this.touchMove = new THREE.Vector2();
@@ -239,30 +250,109 @@ class FrogWizardGame {
   }
 
   bindInput() {
-    window.addEventListener('keydown',e=>{const k=e.key.toLowerCase();if(['arrowup','arrowdown','arrowleft','arrowright',' '].includes(k))e.preventDefault();this.keys.add(k);});
-    window.addEventListener('keyup',e=>this.keys.delete(e.key.toLowerCase()));
-    window.addEventListener('blur',()=>{this.keys.clear();this.touchMove.set(0,0);this.movePointer=null;if(this.spellPointer!==null)this.endGesture();});
-    this.canvas.addEventListener('contextmenu',e=>e.preventDefault());
-    this.canvas.addEventListener('pointerdown',e=>{
-      if(e.pointerType==='mouse'&&e.button!==0)return;
-      const rect=this.canvas.getBoundingClientRect(),x=e.clientX-rect.left;
-      if(e.pointerType==='touch'&&x<rect.width*.32&&this.movePointer===null){
-        this.movePointer=e.pointerId;this.moveOrigin={x:e.clientX,y:e.clientY};this.touchMove.set(0,0);this.canvas.setPointerCapture(e.pointerId);e.preventDefault();return;
+    window.addEventListener('keydown', e => {
+      const key = e.key.toLowerCase();
+      if (['arrowup','arrowdown','arrowleft','arrowright',' '].includes(key)) e.preventDefault();
+      this.keys.add(key);
+    });
+    window.addEventListener('keyup', e => this.keys.delete(e.key.toLowerCase()));
+    window.addEventListener('blur', () => {
+      this.keys.clear();
+      this.touchMove.set(0,0);
+      this.movePointer = null;
+      this.moveOrigin = null;
+      this.cameraPointer = null;
+      this.cameraLastPointer = null;
+      this.canvas.classList.remove('camera-orbiting');
+      if (this.spellPointer !== null) this.endGesture();
+    });
+
+    this.canvas.addEventListener('contextmenu', e => e.preventDefault());
+    this.canvas.addEventListener('pointerdown', e => {
+      // Hold the right mouse button and drag to orbit around Frog Wizard.
+      // Pointer capture keeps camera control stable when the cursor leaves the canvas.
+      if (e.pointerType === 'mouse' && e.button === 2) {
+        this.cameraPointer = e.pointerId;
+        this.cameraLastPointer = { x: e.clientX, y: e.clientY };
+        this.canvas.classList.add('camera-orbiting');
+        this.canvas.setPointerCapture(e.pointerId);
+        e.preventDefault();
+        return;
       }
-      if(this.spellPointer===null){
-        this.spellPointer=e.pointerId;this.stroke=[{x:e.clientX,y:e.clientY}];this.timeScale=.15;this.restore=null;
-        this.drawStroke();this.status('Time slowed · draw your glyph');this.canvas.setPointerCapture(e.pointerId);e.preventDefault();
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+      const rect = this.canvas.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      if (e.pointerType === 'touch' && x < rect.width * .32 && this.movePointer === null) {
+        this.movePointer = e.pointerId;
+        this.moveOrigin = { x: e.clientX, y: e.clientY };
+        this.touchMove.set(0,0);
+        this.canvas.setPointerCapture(e.pointerId);
+        e.preventDefault();
+        return;
+      }
+      if (this.spellPointer === null) {
+        this.spellPointer = e.pointerId;
+        this.stroke = [{ x: e.clientX, y: e.clientY }];
+        this.timeScale = .15;
+        this.restore = null;
+        this.drawStroke();
+        this.status('Time slowed · draw your glyph');
+        this.canvas.setPointerCapture(e.pointerId);
+        e.preventDefault();
       }
     });
-    this.canvas.addEventListener('pointermove',e=>{
-      if(e.pointerId===this.movePointer&&this.moveOrigin){
-        const r=this.canvas.getBoundingClientRect(),radius=Math.max(50,Math.min(r.width,r.height)*.13);
-        this.touchMove.set(clamp((e.clientX-this.moveOrigin.x)/radius,-1,1),clamp((e.clientY-this.moveOrigin.y)/radius,-1,1));return;
+
+    this.canvas.addEventListener('pointermove', e => {
+      if (e.pointerId === this.cameraPointer && this.cameraLastPointer) {
+        const deltaX = e.clientX - this.cameraLastPointer.x;
+        const deltaY = e.clientY - this.cameraLastPointer.y;
+        this.cameraYaw -= deltaX * this.cameraSensitivity;
+        // Keep yaw numerically bounded after long orbit sessions.
+        this.cameraYaw = Math.atan2(Math.sin(this.cameraYaw), Math.cos(this.cameraYaw));
+        this.cameraPitch = clamp(
+          this.cameraPitch + deltaY * this.cameraSensitivity,
+          this.cameraPitchLimits.min,
+          this.cameraPitchLimits.max
+        );
+        this.cameraLastPointer = { x: e.clientX, y: e.clientY };
+        e.preventDefault();
+        return;
       }
-      if(e.pointerId===this.spellPointer){const p=this.stroke.at(-1);if(!p||Math.hypot(e.clientX-p.x,e.clientY-p.y)>3){this.stroke.push({x:e.clientX,y:e.clientY});this.drawStroke();}}
+      if (e.pointerId === this.movePointer && this.moveOrigin) {
+        const rect = this.canvas.getBoundingClientRect();
+        const radius = Math.max(50, Math.min(rect.width,rect.height) * .13);
+        this.touchMove.set(
+          clamp((e.clientX-this.moveOrigin.x)/radius,-1,1),
+          clamp((e.clientY-this.moveOrigin.y)/radius,-1,1)
+        );
+        return;
+      }
+      if (e.pointerId === this.spellPointer) {
+        const previous = this.stroke.at(-1);
+        if (!previous || Math.hypot(e.clientX-previous.x,e.clientY-previous.y)>3) {
+          this.stroke.push({ x:e.clientX, y:e.clientY });
+          this.drawStroke();
+        }
+      }
     });
-    const release=e=>{if(e.pointerId===this.movePointer){this.movePointer=null;this.moveOrigin=null;this.touchMove.set(0,0);}if(e.pointerId===this.spellPointer)this.endGesture();};
-    this.canvas.addEventListener('pointerup',release);this.canvas.addEventListener('pointercancel',release);this.canvas.addEventListener('lostpointercapture',release);
+
+    const release = e => {
+      if (e.pointerId === this.cameraPointer) {
+        this.cameraPointer = null;
+        this.cameraLastPointer = null;
+        this.canvas.classList.remove('camera-orbiting');
+      }
+      if (e.pointerId === this.movePointer) {
+        this.movePointer = null;
+        this.moveOrigin = null;
+        this.touchMove.set(0,0);
+      }
+      if (e.pointerId === this.spellPointer) this.endGesture();
+    };
+    this.canvas.addEventListener('pointerup', release);
+    this.canvas.addEventListener('pointercancel', release);
+    this.canvas.addEventListener('lostpointercapture', release);
   }
 
   resize() {
@@ -413,7 +503,17 @@ class FrogWizardGame {
   }
   updatePlayer(dt){
     if(this.frogActionLock>0)this.frogActionLock=Math.max(0,this.frogActionLock-dt);
-    const m=new THREE.Vector2();if(this.keys.has('a')||this.keys.has('arrowleft'))m.x--;if(this.keys.has('d')||this.keys.has('arrowright'))m.x++;if(this.keys.has('w')||this.keys.has('arrowup'))m.y--;if(this.keys.has('s')||this.keys.has('arrowdown'))m.y++;m.add(this.touchMove);if(m.lengthSq()>1)m.normalize();
+    const input = new THREE.Vector2();
+    if (this.keys.has('a') || this.keys.has('arrowleft')) input.x--;
+    if (this.keys.has('d') || this.keys.has('arrowright')) input.x++;
+    if (this.keys.has('w') || this.keys.has('arrowup')) input.y--;
+    if (this.keys.has('s') || this.keys.has('arrowdown')) input.y++;
+    input.add(this.touchMove);
+
+    // Translate screen-relative WASD/touch input into world space using camera yaw.
+    const worldMove = cameraRelativeMovement(input.x, -input.y, this.cameraYaw);
+    const m = new THREE.Vector2(worldMove.x, worldMove.z);
+    if (m.lengthSq() > 1) m.normalize();
     const targetSpeed=this.keys.has('shift')?7:5.2;
     this.playerMove.lerp(m.multiplyScalar(targetSpeed),1-Math.exp(-dt*12));
     this.player.position.x=clamp(this.player.position.x+this.playerMove.x*dt,-16.7,16.7);
@@ -523,6 +623,7 @@ function boot(){
         character: game.characterRoot?.name || null,
         model: game.frogModel?.name || 'FrogWizardFallback'
       },
+      camera: { yaw: game.cameraYaw, pitch: game.cameraPitch, orbiting: game.cameraPointer !== null },
       props: { destroyed: game.propsDestroyed, total: game.props.length },
       world: { time: game.worldTime, timeScale: game.timeScale, casts: game.castCount }
     });
