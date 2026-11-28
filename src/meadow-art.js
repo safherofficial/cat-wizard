@@ -1009,6 +1009,7 @@ export function buildMeadowArena(game){
     new THREE.MeshStandardMaterial({color:'#6e9862',roughness:1})
   );
   outerGrass.rotation.x=-Math.PI/2;outerGrass.position.set(0,-.12,-4);outerGrass.receiveShadow=true;game.scene.add(outerGrass);
+  game.meadowTerrainMeshes=[ground,outerGrass];
 
   // A low, broken ring of old stones makes a natural magical clearing, not a boxed arena.
   const stoneMat=new THREE.MeshStandardMaterial({color:'#b8a98a',roughness:.95,flatShading:true});
@@ -1090,7 +1091,7 @@ export function animateMeadow(game,dt){
     const p = game.player.position;
     // Keep the original framing and distance, but orbit the camera around the
     // moving player instead of snapping it back to a fixed world-space bearing.
-    const look = new THREE.Vector3(p.x, 1.2, p.z - 2.45);
+    const look = new THREE.Vector3(p.x, p.y + 1.2, p.z - 2.45);
     const horizontal = game.cameraDistance * Math.cos(game.cameraPitch);
     const vertical = game.cameraDistance * Math.sin(game.cameraPitch);
     const cameraTarget = new THREE.Vector3(
@@ -1102,6 +1103,12 @@ export function animateMeadow(game,dt){
     game.camera.position.lerp(cameraTarget, smoothing);
     game.cameraLook.lerp(look, smoothing);
     game.camera.lookAt(game.cameraLook);
+  }
+  if(game.sunLight&&game.player){
+    const p=game.player.position;
+    game.sunLight.position.set(p.x-42,p.y+72,p.z+32);
+    game.sunLight.target.position.set(p.x,p.y,p.z);
+    game.sunLight.target.updateMatrixWorld();
   }
   const shader=game.grassMaterial?.userData?.shader;
   if(shader?.uniforms?.uMeadowTime)shader.uniforms.uMeadowTime.value=game.worldTime;
