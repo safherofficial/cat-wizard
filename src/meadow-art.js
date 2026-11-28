@@ -263,44 +263,196 @@ function branch(parent,start,end,radius,material){
   mesh.castShadow=true;mesh.receiveShadow=true;parent.add(mesh);
 }
 
-function addTree(game,x,z,scale=1,phase=0){
-  const group=new THREE.Group();group.position.set(x,0,z);group.scale.setScalar(scale);game.scene.add(group);
-  const trunkMaterial=new THREE.MeshStandardMaterial({color:'#8d6243',roughness:.96,flatShading:true});
-  const barkLight=new THREE.MeshStandardMaterial({color:'#bb8b5c',roughness:.93,flatShading:true});
-  const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.2,.37,2.9,7),trunkMaterial);
-  trunk.position.y=1.42;trunk.castShadow=true;trunk.receiveShadow=true;group.add(trunk);
-  branch(group,[-.04,1.9,0],[-.85,3.1,.12],.18,trunkMaterial);
-  branch(group,[.02,2.0,0],[.82,3.05,-.16],.17,barkLight);
-  branch(group,[0,2.05,0],[.16,3.45,.42],.15,trunkMaterial);
-  branch(group,[-.03,1.75,0],[-.22,2.95,-.75],.14,barkLight);
+const TREE_CANOPY_LAYOUTS = [
+  // Wide, layered oak canopy.
+  [[0,.38,0,1.02],[-.82,.14,.08,.78],[.82,.2,-.08,.82],[-.28,.92,.16,.72],[.48,.82,-.2,.72]],
+  // Tall, tapered crown inspired by a storybook fir.
+  [[0,.08,0,.78],[0,.68,0,.76],[0,1.25,0,.62],[0,1.78,0,.42],[-.46,.62,.05,.42],[.44,.98,-.05,.4]],
+  // Lower, gently drooping canopy.
+  [[0,.42,0,.86],[-.7,.32,.05,.72],[.7,.3,-.05,.74],[-.32,-.22,.2,.58],[.4,-.38,-.16,.62],[0,-.5,0,.58]]
+];
 
-  const crown=new THREE.Group();crown.position.y=2.65;group.add(crown);
-  const leafGeo=new THREE.IcosahedronGeometry(.32,0);
-  const leafMat=new THREE.MeshStandardMaterial({color:'#fff',roughness:.92,flatShading:true});
-  const leafMesh=new THREE.InstancedMesh(leafGeo,leafMat,138);
-  const r=seeded(Math.floor((x+30)*999+(z+30)*31+phase*1000));
+function addTree(game,x,z,scale=1,phase=0,variant=0){
+  const group=new THREE.Group();group.position.set(x,0,z);group.scale.setScalar(scale);game.scene.add(group);
+  const trunkMaterial=new THREE.MeshStandardMaterial({color:'#81583f',roughness:.97,flatShading:true});
+  const barkLight=new THREE.MeshStandardMaterial({color:'#b88759',roughness:.94,flatShading:true});
+  const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.2,.4,3.05,7),trunkMaterial);
+  trunk.position.y=1.48;trunk.castShadow=true;trunk.receiveShadow=true;group.add(trunk);
+
+  // Exposed buttress roots make each tree feel anchored into the painted valley.
+  branch(group,[-.05,.48,0],[-.82,.055,.34],.16,trunkMaterial);
+  branch(group,[.05,.46,0],[.78,.055,.42],.15,barkLight);
+  branch(group,[0,.5,-.02],[.2,.055,-.82],.15,trunkMaterial);
+  branch(group,[-.02,.42,.04],[-.32,.055,.78],.13,barkLight);
+
+  branch(group,[-.04,1.92,0],[-.9,3.05,.12],.18,trunkMaterial);
+  branch(group,[.02,2.0,0],[.84,3.0,-.16],.17,barkLight);
+  branch(group,[0,2.08,0],[.16,3.55,.42],.15,trunkMaterial);
+  branch(group,[-.03,1.78,0],[-.22,2.95,-.78],.14,barkLight);
+
+  const crown=new THREE.Group();crown.position.y=variant===1?2.72:2.62;group.add(crown);
+  const leafGeo=new THREE.IcosahedronGeometry(.34,0);
+  const leafMat=new THREE.MeshStandardMaterial({color:'#fff',roughness:.93,flatShading:true});
+  const leafCount=156;
+  const leafMesh=new THREE.InstancedMesh(leafGeo,leafMat,leafCount);
+  const r=seeded(Math.floor((x+30)*999+(z+30)*31+phase*1000+variant*7919));
   const dummy=new THREE.Object3D(),col=new THREE.Color();
-  const palette=['#4e8d55','#5c9b57','#71a960','#83b46a','#a3bd72','#3e794d'];
-  for(let i=0;i<138;i++){
-    const a=r()*TAU,rad=Math.pow(r(),.56)*1.45;
-    dummy.position.set(Math.cos(a)*rad,(r()-.5)*1.42,Math.sin(a)*rad*.82);
-    const s=.62+r()*.9;dummy.scale.set(s*(.85+r()*.3),s*(.78+r()*.3),s);
-    dummy.rotation.set(r()*TAU,r()*TAU,r()*TAU);dummy.updateMatrix();leafMesh.setMatrixAt(i,dummy.matrix);
+  const palette=['#477f49','#568f50','#69a05a','#82ad65','#9ab875','#3c7247','#a4b86e'];
+  const centers=TREE_CANOPY_LAYOUTS[variant%TREE_CANOPY_LAYOUTS.length];
+  for(let i=0;i<leafCount;i++){
+    const center=centers[Math.floor(r()*centers.length)];
+    const angle=r()*TAU,rad=Math.sqrt(r())*center[3];
+    dummy.position.set(
+      center[0]+Math.cos(angle)*rad,
+      center[1]+(r()-.5)*center[3]*.68,
+      center[2]+Math.sin(angle)*rad*.78
+    );
+    const s=.56+r()*.66;
+    dummy.scale.set(s*(.86+r()*.25),s*(.8+r()*.3),s*(.86+r()*.24));
+    dummy.rotation.set(r()*TAU,r()*TAU,r()*TAU);
+    dummy.updateMatrix();leafMesh.setMatrixAt(i,dummy.matrix);
     col.set(palette[Math.floor(r()*palette.length)]);leafMesh.setColorAt(i,col);
   }
   leafMesh.castShadow=true;leafMesh.receiveShadow=true;crown.add(leafMesh);
-  game.treeTops.push({group:crown,phase,amount:.035+r()*.035});
+  game.treeTops.push({group:crown,phase,amount:.028+r()*.03});
   game.obstacles.push({x,z,radius:.72*scale,fixed:true});
 }
 
-function addBush(game,x,z,scale=1){
+function addBush(game,x,z,scale=1,variant=0){
   const group=new THREE.Group();group.position.set(x,0,z);group.scale.setScalar(scale);game.scene.add(group);
-  const colors=['#4d884e','#679d55','#82aa62'];
-  for(let i=0;i<7;i++){
-    const mesh=new THREE.Mesh(new THREE.IcosahedronGeometry(.34,1),new THREE.MeshStandardMaterial({color:colors[i%3],roughness:.95,flatShading:true}));
-    mesh.position.set(Math.cos(i*TAU/7)*.34,.3+(i%3)*.07,Math.sin(i*TAU/7)*.28);
-    mesh.scale.set(1,.75,.9);mesh.castShadow=true;group.add(mesh);
+  const geometry=new THREE.IcosahedronGeometry(.37,0);
+  const material=new THREE.MeshStandardMaterial({color:'#fff',roughness:.96,flatShading:true});
+  const count=9,mesh=new THREE.InstancedMesh(geometry,material,count);
+  const random=seeded(Math.floor((x+40)*173+(z+40)*89+variant*1223));
+  const dummy=new THREE.Object3D(),col=new THREE.Color();
+  const colors=['#477d49','#5c9551','#79a85c','#92b76b','#6c9b58'];
+  for(let i=0;i<count;i++){
+    const angle=i*TAU/count+random()*.35;
+    const spread=variant===1?.44:.34;
+    const height=variant===1?.22+(i%3)*.035:.29+(i%4)*.085;
+    dummy.position.set(Math.cos(angle)*spread,height,Math.sin(angle)*spread*.82);
+    const size=.7+random()*.45;
+    dummy.scale.set(size*(variant===1?1.18:1),size*(variant===1?.72:.9),size);
+    dummy.rotation.set(random()*.3,angle,random()*.24);
+    dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);
+    col.set(colors[Math.floor(random()*colors.length)]);mesh.setColorAt(i,col);
   }
+  mesh.castShadow=true;mesh.receiveShadow=true;group.add(mesh);
+
+  // A small number of pale blossoms break up the green without becoming noise.
+  if(variant===2){
+    const blossomGeometry=new THREE.SphereGeometry(.075,6,5);
+    const blossomMaterial=new THREE.MeshStandardMaterial({color:'#f2c5bd',roughness:.82,flatShading:true});
+    const blossoms=new THREE.InstancedMesh(blossomGeometry,blossomMaterial,6);
+    for(let i=0;i<6;i++){
+      const angle=i*TAU/6+.3;
+      dummy.position.set(Math.cos(angle)*.28,.55+(i%2)*.07,Math.sin(angle)*.24);
+      dummy.scale.set(1,.8,1);dummy.rotation.set(0,angle,0);dummy.updateMatrix();
+      blossoms.setMatrixAt(i,dummy.matrix);
+    }
+    blossoms.castShadow=false;group.add(blossoms);
+  }
+}
+
+function makeFernFrondGeometry(){
+  const positions=[],indices=[];
+  const addTriangle=(a,b,c)=>{
+    const start=positions.length/3;
+    positions.push(...a,...b,...c);
+    indices.push(start,start+1,start+2);
+  };
+  // Paired leaflets grow from a gently curved central stem.
+  for(let i=0;i<7;i++){
+    const t=i/7,y=t*.78,width=.16*(1-t*.72);
+    const stem=[0,y,Math.sin(t*Math.PI)*.035];
+    addTriangle(stem,[-width,y+.105,.025],[0,y+.14,.035]);
+    addTriangle(stem,[width,y+.105,.025],[0,y+.14,.035]);
+  }
+  const geometry=new THREE.BufferGeometry();
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+  geometry.setIndex(indices);geometry.computeVertexNormals();
+  return geometry;
+}
+
+function addFernPatches(game){
+  const patches=[
+    [-14.2,-7.4],[-13.8,7.8],[14.1,-7.6],[14.0,8.1],
+    [-16.1,3.8],[16.0,-1.5],[-7.2,11.3],[7.8,11.2],
+    [-3.2,-13.1],[4.2,-13.4],[-18.5,13.2],[18.6,13.5]
+  ];
+  const perPatch=7,count=patches.length*perPatch;
+  const geometry=makeFernFrondGeometry();
+  const material=new THREE.MeshStandardMaterial({color:'#fff',roughness:.96,flatShading:true,side:THREE.DoubleSide});
+  const mesh=new THREE.InstancedMesh(geometry,material,count);
+  const dummy=new THREE.Object3D(),color=new THREE.Color();
+  const random=seeded(90137);
+  const palette=['#477c4d','#5d9658','#76a962','#91b875'];
+  let index=0;
+  patches.forEach(([x,z])=>{
+    for(let i=0;i<perPatch;i++){
+      const angle=i*TAU/perPatch+random()*.45;
+      dummy.position.set(x+Math.cos(angle)*(.08+random()*.18),.025,z+Math.sin(angle)*(.08+random()*.18));
+      const size=.78+random()*.48;
+      dummy.scale.set(size,size,size);
+      dummy.rotation.set((random()-.5)*.13,angle,(random()-.5)*.16);
+      dummy.updateMatrix();mesh.setMatrixAt(index,dummy.matrix);
+      color.set(palette[Math.floor(random()*palette.length)]);mesh.setColorAt(index,color);
+      index++;
+    }
+  });
+  mesh.count=index;mesh.castShadow=false;mesh.receiveShadow=false;mesh.frustumCulled=false;
+  game.scene.add(mesh);game.fernMesh=mesh;
+}
+
+export const ROCK_CLUSTER_LAYOUT=Object.freeze([
+  [-19,-9.7],[-23.5,-3.8],[-19.5,7.8],[-16.8,16.2],
+  [-8.5,-23.5],[3.5,-24.5],[14.5,-21.5],[20.2,-14.8],
+  [24.5,-5.2],[20.4,8.4],[13.2,17.4],[.2,19.5],
+  [-12.2,19.2],[-26.5,14.4],[29.5,13.2],[30,-16.2]
+].map(([x,z])=>Object.freeze([x,z])));
+
+function addRockScatter(game){
+  const random=seeded(44291);
+  const rockGeometry=new THREE.DodecahedronGeometry(.72,0);
+  const rockMaterial=new THREE.MeshStandardMaterial({color:'#fff',roughness:.98,flatShading:true});
+  const rockCount=ROCK_CLUSTER_LAYOUT.length*3;
+  const rocks=new THREE.InstancedMesh(rockGeometry,rockMaterial,rockCount);
+  const pebbleGeometry=new THREE.IcosahedronGeometry(.22,0);
+  const pebbleMaterial=new THREE.MeshStandardMaterial({color:'#fff',roughness:1,flatShading:true});
+  const pebbleCount=ROCK_CLUSTER_LAYOUT.length*2;
+  const pebbles=new THREE.InstancedMesh(pebbleGeometry,pebbleMaterial,pebbleCount);
+  const dummy=new THREE.Object3D(),color=new THREE.Color();
+  const rockPalette=['#969889','#b2a68e','#828e83','#c0ae91','#a29b83'];
+  const pebblePalette=['#c2b79e','#a19d89','#d0bea0'];
+  let rockIndex=0,pebbleIndex=0;
+
+  ROCK_CLUSTER_LAYOUT.forEach(([centerX,centerZ])=>{
+    for(let i=0;i<3;i++){
+      const x=centerX+(random()-.5)*1.05,z=centerZ+(random()-.5)*.9;
+      const sx=.62+random()*.62,sy=.55+random()*.7,sz=.58+random()*.62;
+      const baseY=-.12+terrainRelief(x,z);
+      dummy.position.set(x,baseY+.72*sy,z);
+      dummy.scale.set(sx,sy,sz);
+      dummy.rotation.set(random()*.24,random()*TAU,(random()-.5)*.28);
+      dummy.updateMatrix();rocks.setMatrixAt(rockIndex,dummy.matrix);
+      color.set(rockPalette[Math.floor(random()*rockPalette.length)]);rocks.setColorAt(rockIndex,color);
+      rockIndex++;
+    }
+    for(let i=0;i<2;i++){
+      const x=centerX+(random()-.5)*1.5,z=centerZ+(random()-.5)*1.2;
+      const size=.65+random()*.65;
+      const baseY=-.12+terrainRelief(x,z);
+      dummy.position.set(x,baseY+.18*size,z);
+      dummy.scale.set(size,size*.7,size*.82);
+      dummy.rotation.set(random()*.2,random()*TAU,random()*.2);
+      dummy.updateMatrix();pebbles.setMatrixAt(pebbleIndex,dummy.matrix);
+      color.set(pebblePalette[Math.floor(random()*pebblePalette.length)]);pebbles.setColorAt(pebbleIndex,color);
+      pebbleIndex++;
+    }
+  });
+  rocks.count=rockIndex;pebbles.count=pebbleIndex;
+  rocks.castShadow=true;rocks.receiveShadow=true;pebbles.castShadow=false;pebbles.receiveShadow=true;
+  game.scene.add(rocks,pebbles);game.rockScatter={rocks,pebbles};
 }
 
 function addStandingStone(game,x,z,height=2.1,lean=0){
@@ -434,13 +586,21 @@ export function buildMeadowArena(game){
   [[-4.9,-10.4],[0,-11.8],[4.3,-10.6]].forEach(([x,z],i)=>addStandingStone(game,x,z,2.0+(i%2)*.5,(i-1)*.08));
 
   const trees=[
-    [-11.2,-4.8,1.05,.2],[11.3,-4.2,1.05,1.1],[-10.8,4.7,.92,2.1],
-    [10.9,4.2,.98,2.7],[-6.1,8.1,.88,3.6],[5.7,8.4,.92,4.4],
-    [-15,-1.7,1.2,5.1],[15.2,1.4,1.12,5.8]
+    [-11.2,-4.8,1.05,.2,0],[11.3,-4.2,1.05,1.1,1],[-10.8,4.7,.92,2.1,2],
+    [10.9,4.2,.98,2.7,0],[-6.1,8.1,.88,3.6,1],[5.7,8.4,.92,4.4,2],
+    [-15,-1.7,1.2,5.1,0],[15.2,1.4,1.12,5.8,1]
   ];
-  trees.forEach(([x,z,s,p])=>addTree(game,x,z,s,p));
-  [[-8.8,-1.8],[8.6,-2.8],[-8.9,5.9],[8.7,5.8],[-13,3.2],[13,-4.5],[-4.8,9.3],[3.4,9.5]].forEach(([x,z],i)=>addBush(game,x,z,.8+(i%3)*.12));
+  trees.forEach(([x,z,s,p,variant])=>addTree(game,x,z,s,p,variant));
 
+  const bushes=[
+    [-8.8,-1.8,.8,0],[8.6,-2.8,.92,1],[-8.9,5.9,1.04,2],[8.7,5.8,.8,0],
+    [-13,3.2,.92,1],[13,-4.5,1.04,2],[-4.8,9.3,.8,0],[3.4,9.5,.92,1],
+    [-15,8.4,.9,2],[15.3,8.7,.86,0],[-15,-8.7,.92,1],[15.4,-9.2,.88,2]
+  ];
+  bushes.forEach(([x,z,s,variant])=>addBush(game,x,z,s,variant));
+
+  addFernPatches(game);
+  addRockScatter(game);
   addGrass(game);
   addFlowers(game);
   addFireflies(game);
