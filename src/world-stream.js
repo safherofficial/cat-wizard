@@ -59,10 +59,16 @@ function rawWorldHeight(x, z) {
  */
 export function worldHeightAt(x, z) {
   if (!Number.isFinite(x) || !Number.isFinite(z)) return 0;
+  const distance = Math.hypot(x, z);
   const inCoreClearing = Math.abs(x) <= 20 && Math.abs(z) <= 15;
-  const legacySurface = (inCoreClearing ? -.09 : -.12) + terrainRelief(x, z);
-  const transition = smoothstep(38, 220, Math.hypot(x, z));
-  return lerp(legacySurface, rawWorldHeight(x, z), transition);
+  if (distance <= 38) {
+    return (inCoreClearing ? -.09 : -.12) + terrainRelief(x, z);
+  }
+  const rawHeight = rawWorldHeight(x, z);
+  const transition = smoothstep(38, 220, distance);
+  if (transition >= 1) return rawHeight;
+  const legacySurface = -.12 + terrainRelief(x, z);
+  return lerp(legacySurface, rawHeight, transition);
 }
 
 export function isInsideWorldRadius(x, z, radius = WORLD_RADIUS_METERS) {
@@ -120,17 +126,20 @@ function isLegacyMeadowArea(x, z) {
     z > LEGACY_MEADOW_GAP.minZ && z < LEGACY_MEADOW_GAP.maxZ;
 }
 
+const TERRAIN_PALETTE = Object.freeze({
+  meadow: new THREE.Color('#789c62'),
+  lush: new THREE.Color('#527d4e'),
+  dry: new THREE.Color('#b5a16b'),
+  rocky: new THREE.Color('#8a8b7b')
+});
+
 function terrainColor(x, z, height, target) {
   const moisture = valueNoise(x + 813, z - 1297, 6200, 59);
   const warmth = valueNoise(x - 2391, z + 733, 3600, 83);
-  const meadow = new THREE.Color('#789c62');
-  const lush = new THREE.Color('#527d4e');
-  const dry = new THREE.Color('#b5a16b');
-  const rocky = new THREE.Color('#8a8b7b');
   const forestBlend = clamp((moisture + .45) * .55, 0, .64);
-  target.copy(meadow).lerp(lush, forestBlend);
-  target.lerp(dry, clamp((-.28 - moisture) * .52 + warmth * .12, 0, .34));
-  target.lerp(rocky, clamp((height - 72) / 105, 0, .78));
+  target.copy(TERRAIN_PALETTE.meadow).lerp(TERRAIN_PALETTE.lush, forestBlend);
+  target.lerp(TERRAIN_PALETTE.dry, clamp((-.28 - moisture) * .52 + warmth * .12, 0, .34));
+  target.lerp(TERRAIN_PALETTE.rocky, clamp((height - 72) / 105, 0, .78));
   return target;
 }
 
