@@ -485,6 +485,206 @@ function addStandingStone(game,x,z,height=2.1,lean=0){
   game.obstacles.push({x,z,radius:.62,fixed:true});
 }
 
+export const MUSHROOM_PATCH_LAYOUT = Object.freeze([
+  [-22,-11,0],[-25,0,1],[-21,15,2],[-9,19,3],
+  [8,20,4],[22,14,0],[26,1,2],[22,-18,1]
+].map(([x,z,style])=>Object.freeze([x,z,style])));
+
+export const WILDFLOWER_PATCH_LAYOUT = Object.freeze([
+  [-17.8,-11.2,0],[17.8,-11.2,1],[-18,5.6,2],[18,5.5,3],
+  [-10.5,13.35,4],[9.4,13.35,5],[-9.5,-13.4,6],[10.2,-13.4,7]
+].map(([x,z,palette])=>Object.freeze([x,z,palette])));
+
+function addGiantMushroomPatches(game){
+  const random=seeded(61027);
+  const mushroomCount=MUSHROOM_PATCH_LAYOUT.length*4;
+  const stemGeometry=new THREE.CylinderGeometry(.17,.24,1,8);
+  const stemMaterial=new THREE.MeshStandardMaterial({color:'#fff2d8',roughness:.96,flatShading:true});
+  const stems=new THREE.InstancedMesh(stemGeometry,stemMaterial,mushroomCount);
+
+  const capGeometry=new THREE.SphereGeometry(1,12,8,0,TAU,0,Math.PI*.56);
+  const capMaterial=new THREE.MeshStandardMaterial({color:'#fff',roughness:.72,flatShading:true});
+  const caps=new THREE.InstancedMesh(capGeometry,capMaterial,mushroomCount);
+
+  const gillGeometry=new THREE.TorusGeometry(.85,.055,6,18);
+  const gillMaterial=new THREE.MeshStandardMaterial({color:'#f4dfc5',roughness:.9,flatShading:true});
+  const gills=new THREE.InstancedMesh(gillGeometry,gillMaterial,mushroomCount);
+
+  const spotGeometry=new THREE.SphereGeometry(.07,6,5);
+  const spotMaterial=new THREE.MeshStandardMaterial({color:'#fff1d2',emissive:'#8b6241',emissiveIntensity:.12,roughness:.72});
+  const spotsPerMushroom=4;
+  const spots=new THREE.InstancedMesh(spotGeometry,spotMaterial,mushroomCount*spotsPerMushroom);
+
+  const palette=['#df8290','#9c8acb','#e2b45e','#69aaa4','#e38d65','#bd87a6'];
+  const dummy=new THREE.Object3D(),color=new THREE.Color();
+  const offsets=[[-.82,-.3],[.58,-.68],[.96,.28],[-.18,.88]];
+  const sizes=[.95,.66,1.12,.78];
+  let spotIndex=0,mushroomIndex=0;
+
+  MUSHROOM_PATCH_LAYOUT.forEach(([centerX,centerZ,style])=>{
+    offsets.forEach(([offsetX,offsetZ],index)=>{
+      const x=centerX+offsetX+(random()-.5)*.24;
+      const z=centerZ+offsetZ+(random()-.5)*.24;
+      const baseY=-.12+terrainRelief(x,z);
+      const height=(.88+random()*.62)*(index===2?1.2:1);
+      const radius=sizes[index]*(.82+random()*.25);
+      const capY=baseY+height;
+      const stemWidth=.82+random()*.24;
+
+      dummy.position.set(x,baseY+height*.5,z);
+      dummy.scale.set(stemWidth,height,stemWidth);
+      dummy.rotation.set(0,random()*TAU,0);
+      dummy.updateMatrix();stems.setMatrixAt(mushroomIndex,dummy.matrix);
+      color.set(index%2?'#eadcc5':'#f6ead7');stems.setColorAt(mushroomIndex,color);
+
+      dummy.position.set(x,capY,z);
+      dummy.scale.set(radius,radius*.68,radius);
+      dummy.rotation.set(0,random()*TAU,0);
+      dummy.updateMatrix();caps.setMatrixAt(mushroomIndex,dummy.matrix);
+      color.set(palette[(style+index)%palette.length]);caps.setColorAt(mushroomIndex,color);
+
+      dummy.position.set(x,capY-.035,z);
+      dummy.scale.set(radius*.78,radius*.78,1);
+      dummy.rotation.set(Math.PI/2,0,random()*TAU);
+      dummy.updateMatrix();gills.setMatrixAt(mushroomIndex,dummy.matrix);
+
+      for(let j=0;j<spotsPerMushroom;j++){
+        const angle=j*TAU/spotsPerMushroom+random()*.28;
+        const radial=.34+random()*.16;
+        const dx=Math.cos(angle)*radius*radial;
+        const dz=Math.sin(angle)*radius*radial;
+        const dy=radius*.68*Math.sqrt(Math.max(.1,1-radial*radial));
+        const spotSize=.72+random()*.65;
+        dummy.position.set(x+dx,capY+dy+.012,z+dz);
+        dummy.scale.setScalar(spotSize);
+        dummy.rotation.set(0,angle,0);
+        dummy.updateMatrix();spots.setMatrixAt(spotIndex,dummy.matrix);
+        spotIndex++;
+      }
+      mushroomIndex++;
+    });
+  });
+
+  stems.count=mushroomIndex;caps.count=mushroomIndex;gills.count=mushroomIndex;spots.count=spotIndex;
+  [stems,caps,gills,spots].forEach(mesh=>{
+    mesh.castShadow=false;mesh.receiveShadow=false;mesh.frustumCulled=false;
+  });
+  game.scene.add(stems,caps,gills,spots);
+  game.mushroomMeshes={stems,caps,gills,spots};
+
+  const sporeCount=MUSHROOM_PATCH_LAYOUT.length*10;
+  const positions=new Float32Array(sporeCount*3);
+  const base=new Float32Array(sporeCount*3);
+  const phases=new Float32Array(sporeCount);
+  let index=0;
+  MUSHROOM_PATCH_LAYOUT.forEach(([centerX,centerZ])=>{
+    const groundY=-.12+terrainRelief(centerX,centerZ);
+    for(let i=0;i<10;i++){
+      const angle=random()*TAU,rad=.35+random()*1.25;
+      const x=centerX+Math.cos(angle)*rad;
+      const z=centerZ+Math.sin(angle)*rad;
+      const y=groundY+.65+random()*2.2;
+      base[index*3]=x;base[index*3+1]=y;base[index*3+2]=z;
+      phases[index]=random()*TAU;
+      positions[index*3]=x;positions[index*3+1]=y;positions[index*3+2]=z;
+      index++;
+    }
+  });
+  const sporeGeometry=new THREE.BufferGeometry();
+  sporeGeometry.setAttribute('position',new THREE.BufferAttribute(positions,3));
+  const sporeMaterial=new THREE.PointsMaterial({
+    color:'#fff0c4',size:.085,transparent:true,opacity:.58,
+    depthWrite:false,blending:THREE.AdditiveBlending,sizeAttenuation:true
+  });
+  const spores=new THREE.Points(sporeGeometry,sporeMaterial);
+  spores.frustumCulled=false;game.scene.add(spores);
+  game.mushroomSpores={points:spores,base,phases};
+}
+
+function addWildflowerPatches(game){
+  const random=seeded(73109);
+  const flowersPerPatch=8;
+  const flowerCount=WILDFLOWER_PATCH_LAYOUT.length*flowersPerPatch;
+  const stemGeometry=new THREE.CylinderGeometry(.018,.03,1,5);
+  const stemMaterial=new THREE.MeshStandardMaterial({color:'#fff',roughness:.96,flatShading:true});
+  const stems=new THREE.InstancedMesh(stemGeometry,stemMaterial,flowerCount);
+
+  const petalGeometry=new THREE.SphereGeometry(1,7,5);
+  const petalMaterial=new THREE.MeshStandardMaterial({color:'#fff',roughness:.78,flatShading:true});
+  const petalsPerFlower=6;
+  const petals=new THREE.InstancedMesh(petalGeometry,petalMaterial,flowerCount*petalsPerFlower);
+
+  const centerGeometry=new THREE.IcosahedronGeometry(.075,0);
+  const centerMaterial=new THREE.MeshStandardMaterial({color:'#f4cf77',emissive:'#8a5e26',emissiveIntensity:.12,roughness:.7,flatShading:true});
+  const centers=new THREE.InstancedMesh(centerGeometry,centerMaterial,flowerCount);
+
+  const leafGeometry=new THREE.SphereGeometry(1,6,4);
+  const leafMaterial=new THREE.MeshStandardMaterial({color:'#fff',roughness:.96,flatShading:true});
+  const leaves=new THREE.InstancedMesh(leafGeometry,leafMaterial,flowerCount*2);
+
+  const petalPalette=['#f4c6cf','#f4d98e','#c5b2e8','#a9d8cb','#e99c7e','#d4a9c7','#f1e7ba','#c5d6ef'];
+  const leafPalette=['#4b8953','#669e5b','#86ad66'];
+  const dummy=new THREE.Object3D(),color=new THREE.Color();
+  let flowerIndex=0,petalIndex=0,leafIndex=0;
+
+  WILDFLOWER_PATCH_LAYOUT.forEach(([centerX,centerZ,paletteIndex])=>{
+    for(let i=0;i<flowersPerPatch;i++){
+      const angle=i*TAU/flowersPerPatch+random()*.3;
+      const radial=.25+random()*.82;
+      const x=centerX+Math.cos(angle)*radial;
+      const z=centerZ+Math.sin(angle)*radial*.82;
+      const baseY=-.09+terrainRelief(x,z);
+      const height=.48+random()*.42;
+      const bloomY=baseY+height;
+      const petalColor=petalPalette[(paletteIndex+i%3)%petalPalette.length];
+
+      dummy.position.set(x,baseY+height*.5,z);
+      dummy.scale.set(1,height,1);
+      dummy.rotation.set(0,random()*TAU,0);
+      dummy.updateMatrix();stems.setMatrixAt(flowerIndex,dummy.matrix);
+      color.set('#fff');stems.setColorAt(flowerIndex,color);
+
+      for(let j=0;j<petalsPerFlower;j++){
+        const petalAngle=j*TAU/petalsPerFlower;
+        dummy.position.set(
+          x+Math.cos(petalAngle)*.145,
+          bloomY,
+          z+Math.sin(petalAngle)*.145
+        );
+        dummy.scale.set(.12,.045,.078);
+        dummy.rotation.set(0,petalAngle,0);
+        dummy.updateMatrix();petals.setMatrixAt(petalIndex,dummy.matrix);
+        color.set(petalColor);petals.setColorAt(petalIndex,color);
+        petalIndex++;
+      }
+
+      dummy.position.set(x,bloomY+.018,z);
+      dummy.scale.setScalar(1);
+      dummy.rotation.set(0,random()*TAU,0);
+      dummy.updateMatrix();centers.setMatrixAt(flowerIndex,dummy.matrix);
+      color.set('#f4cf77');centers.setColorAt(flowerIndex,color);
+
+      for(let side of [-1,1]){
+        dummy.position.set(x+side*.12,baseY+height*.36,z+.015);
+        dummy.scale.set(.16,.035,.065);
+        dummy.rotation.set(side*.24,side*.25,side*.55);
+        dummy.updateMatrix();leaves.setMatrixAt(leafIndex,dummy.matrix);
+        color.set(leafPalette[(paletteIndex+flowerIndex)%leafPalette.length]);
+        leaves.setColorAt(leafIndex,color);
+        leafIndex++;
+      }
+      flowerIndex++;
+    }
+  });
+
+  stems.count=flowerIndex;petals.count=petalIndex;centers.count=flowerIndex;leaves.count=leafIndex;
+  [stems,petals,centers,leaves].forEach(mesh=>{
+    mesh.castShadow=false;mesh.receiveShadow=false;mesh.frustumCulled=false;
+  });
+  game.scene.add(stems,petals,centers,leaves);
+  game.wildflowerMeshes={stems,petals,centers,leaves};
+}
+
 function addCottage(game,x,z){
   const group=new THREE.Group();group.position.set(x,0,z);game.scene.add(group);
   const wall=new THREE.MeshStandardMaterial({color:'#d9c79e',roughness:.94,flatShading:true});
@@ -622,8 +822,10 @@ export function buildMeadowArena(game){
 
   addFernPatches(game);
   addRockScatter(game);
+  addGiantMushroomPatches(game);
   addGrass(game);
   addFlowers(game);
+  addWildflowerPatches(game);
   addFireflies(game);
 
   // The destructible props are scattered through the clearing like things left by its keeper.
@@ -677,5 +879,16 @@ export function animateMeadow(game,dt){
     }
     attribute.needsUpdate=true;
     game.fireflies.points.material.opacity=.52+Math.sin(game.worldTime*2.1)*.16;
+  }
+  if(game.mushroomSpores){
+    const attribute=game.mushroomSpores.points.geometry.attributes.position;
+    for(let i=0;i<game.mushroomSpores.phases.length;i++){
+      const phase=game.mushroomSpores.phases[i],k=i*3;
+      attribute.array[k]=game.mushroomSpores.base[k]+Math.sin(game.worldTime*.38+phase)*.12;
+      attribute.array[k+1]=game.mushroomSpores.base[k+1]+Math.sin(game.worldTime*.82+phase)*.22;
+      attribute.array[k+2]=game.mushroomSpores.base[k+2]+Math.cos(game.worldTime*.34+phase)*.12;
+    }
+    attribute.needsUpdate=true;
+    game.mushroomSpores.points.material.opacity=.4+Math.sin(game.worldTime*1.35)*.16;
   }
 }
