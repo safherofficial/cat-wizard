@@ -272,7 +272,7 @@ const TREE_CANOPY_LAYOUTS = [
   [[0,.42,0,.86],[-.7,.32,.05,.72],[.7,.3,-.05,.74],[-.32,-.22,.2,.58],[.4,-.38,-.16,.62],[0,-.5,0,.58]]
 ];
 
-function addRootButtresses(parent,trunkMaterial){
+function addRootButtresses(parent){
   const geometry=new THREE.CylinderGeometry(.19,.07,1,6);
   const material=new THREE.MeshStandardMaterial({color:'#fff',roughness:.97,flatShading:true});
   const roots=new THREE.InstancedMesh(geometry,material,4);
@@ -303,7 +303,7 @@ function addTree(game,x,z,scale=1,phase=0,variant=0){
   trunk.position.y=1.48;trunk.castShadow=true;trunk.receiveShadow=true;group.add(trunk);
 
   // One instanced draw call keeps the added buttress roots inexpensive.
-  addRootButtresses(group,trunkMaterial);
+  addRootButtresses(group);
 
   branch(group,[-.04,1.92,0],[-.9,3.05,.12],.18,trunkMaterial);
   branch(group,[.02,2.0,0],[.84,3.0,-.16],.17,barkLight);
