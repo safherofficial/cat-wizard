@@ -728,28 +728,273 @@ function addWindmill(game,x,z){
   game.windmills.push(hub);
 }
 
-function addWater(game){
-  const points=[[-18,-9.8],[-13,-8.8],[-9,-9.5],[-5,-8.7],[-1,-9.35],[4,-8.55],[8,-9.5],[13,-8.7],[18,-9.5]];
-  const curve=new THREE.CatmullRomCurve3(points.map(([x,z])=>new THREE.Vector3(x,-.025,z)));
-  const samples=curve.getPoints(120),positions=[],uv=[],indices=[];
+export const RIVER_CONTROL_POINTS = Object.freeze([
+  [-18,-9.8],[-13,-8.8],[-9,-9.5],[-5,-8.7],[-1,-9.35],
+  [4,-8.55],[8,-9.5],[13,-8.7],[18,-9.5]
+].map(point=>Object.freeze(point)));
+
+export const RIVER_REED_LAYOUT = Object.freeze([
+  [.05,-1,1.42],[.10,1,1.5],[.17,-1,1.47],[.23,1,1.38],
+  [.30,-1,1.55],[.36,1,1.43],[.43,-1,1.48],[.49,1,1.5],
+  [.55,-1,1.4],[.59,1,1.52],[.75,-1,1.45],[.80,1,1.48],
+  [.86,-1,1.55],[.91,1,1.4],[.96,-1,1.45]
+].map(point=>Object.freeze(point)));
+
+export const RIVER_BRIDGE_LAYOUT = Object.freeze({
+  curvePosition:.67,
+  width:2.5,
+  length:3.7,
+  rise:.24
+});
+
+export const RIVER_TRIBUTARY_POINTS = Object.freeze([
+  [14.2,-14.3],[13.2,-12.6],[12.0,-10.9],[10.9,-9.05]
+].map(point=>Object.freeze(point)));
+
+function makeRiverBankGeometry(curve,bankSide){
+  const positions=[],indices=[],sampleCount=120;
+  for(let i=0;i<sampleCount;i++){
+    const t=i/(sampleCount-1);
+    const point=curve.getPoint(t),tangent=curve.getTangent(t);
+    const normal=new THREE.Vector3(tangent.z,0,-tangent.x).normalize();
+    const waterWidth=1.05+.18*Math.sin(i*.21);
+    const inner=point.clone().addScaledVector(normal,(waterWidth-.035)*bankSide);
+    const outer=point.clone().addScaledVector(normal,(waterWidth+.58)*bankSide);
+    const innerY=-.045+terrainRelief(inner.x,inner.z);
+    const outerY=-.045+terrainRelief(outer.x,outer.z);
+    positions.push(inner.x,innerY,inner.z,outer.x,outerY,outer.z);
+    if(i<sampleCount-1){
+      const a=i*2;
+      indices.push(a,a+1,a+2,a+1,a+3,a+2);
+    }
+  }
+  const geometry=new THREE.BufferGeometry();
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+  geometry.setIndex(indices);geometry.computeVertexNormals();
+  return geometry;
+}
+
+function makeReedClusterGeometry(){
+  const positions=[],indices=[];
+  const blades=[
+    [-.13,.58,-.025,-.18,.035],
+    [0,.72,.025,.055,-.035],
+    [.13,.52,.025,.19,.04]
+  ];
+  blades.forEach(([baseX,height,baseZ,tipX,tipZ])=>{
+    const index=positions.length/3;
+    positions.push(baseX,0,baseZ,baseX+.075,0,baseZ,tipX,height,tipZ);
+    indices.push(index,index+1,index+2);
+  });
+  const geometry=new THREE.BufferGeometry();
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+  geometry.setIndex(indices);geometry.computeVertexNormals();
+  return geometry;
+}
+
+function addRiverBanks(game,curve){
+  const bankMaterial=new THREE.MeshStandardMaterial({
+    color:'#c3ae83',roughness:1,flatShading:true,side:THREE.DoubleSide
+  });
+  for(const side of [-1,1]){
+    const bank=new THREE.Mesh(makeRiverBankGeometry(curve,side),bankMaterial);
+    bank.receiveShadow=true;bank.castShadow=false;game.scene.add(bank);
+  }
+
+  const random=seeded(84402),stoneCount=52;
+  const stoneGeometry=new THREE.DodecahedronGeometry(.16,0);
+  const stoneMaterial=new THREE.MeshStandardMaterial({
+    color:'#fff',roughness:.96,flatShading:true
+  });
+  const stones=new THREE.InstancedMesh(stoneGeometry,stoneMaterial,stoneCount);
+  const dummy=new THREE.Object3D(),color=new THREE.Color();
+  const palette=['#aaa18b','#c2b69a','#8e927e','#d0c29f'];
+  for(let i=0;i<stoneCount;i++){
+    const t=.025+random()*.95;
+    const point=curve.getPointAt(t),tangent=curve.getTangentAt(t);
+    const normal=new THREE.Vector3(tangent.z,0,-tangent.x).normalize();
+    const side=i%2?1:-1,offset=1.12+random()*.55;
+    const x=point.x+normal.x*side*offset;
+    const z=point.z+normal.z*side*offset;
+    const size=.52+random()*.82;
+    const baseY=-.09+terrainRelief(x,z);
+    dummy.position.set(x,baseY+.055*size,z);
+    dummy.scale.set(size,size*.42,size*.72);
+    dummy.rotation.set(random()*.18,random()*TAU,random()*.18);
+    dummy.updateMatrix();stones.setMatrixAt(i,dummy.matrix);
+    color.set(palette[Math.floor(random()*palette.length)]);
+    stones.setColorAt(i,color);
+  }
+  stones.castShadow=false;stones.receiveShadow=true;stones.frustumCulled=false;
+  game.scene.add(stones);game.riverBankStones=stones;
+
+  const reedGeometry=makeReedClusterGeometry();
+  const reedMaterial=new THREE.MeshStandardMaterial({
+    color:'#fff',roughness:.94,flatShading:true,side:THREE.DoubleSide
+  });
+  const reeds=new THREE.InstancedMesh(reedGeometry,reedMaterial,RIVER_REED_LAYOUT.length);
+  const headGeometry=new THREE.SphereGeometry(.055,5,4);
+  const headMaterial=new THREE.MeshStandardMaterial({color:'#a98b59',roughness:1,flatShading:true});
+  const heads=new THREE.InstancedMesh(headGeometry,headMaterial,RIVER_REED_LAYOUT.length);
+  const reedPalette=['#638b55','#7e9f5d','#9eaa67','#557b56'];
+  RIVER_REED_LAYOUT.forEach(([t,side,offset],index)=>{
+    const point=curve.getPointAt(t),tangent=curve.getTangentAt(t);
+    const normal=new THREE.Vector3(tangent.z,0,-tangent.x).normalize();
+    const x=point.x+normal.x*side*offset;
+    const z=point.z+normal.z*side*offset;
+    const y=-.085+terrainRelief(x,z);
+    const scale=.78+(index%4)*.12;
+    const dummy=new THREE.Object3D();
+    dummy.position.set(x,y,z);
+    dummy.scale.setScalar(scale);
+    dummy.rotation.set(0,Math.atan2(tangent.x,tangent.z)+(index%2)*.22,0);
+    dummy.updateMatrix();reeds.setMatrixAt(index,dummy.matrix);
+    color.set(reedPalette[index%reedPalette.length]);reeds.setColorAt(index,color);
+    dummy.position.set(x,y+.58*scale,z);
+    dummy.scale.setScalar(.85+scale*.12);
+    dummy.rotation.set(0,0,0);dummy.updateMatrix();heads.setMatrixAt(index,dummy.matrix);
+  });
+  reeds.castShadow=false;reeds.receiveShadow=false;reeds.frustumCulled=false;
+  heads.castShadow=false;heads.receiveShadow=false;heads.frustumCulled=false;
+  game.scene.add(reeds,heads);game.riverReeds={reeds,heads};
+}
+
+function addRiverBridge(game,curve){
+  const layout=RIVER_BRIDGE_LAYOUT;
+  const center=curve.getPointAt(layout.curvePosition);
+  const tangent=curve.getTangentAt(layout.curvePosition);
+  const across=new THREE.Vector3(tangent.z,0,-tangent.x).normalize();
+  const group=new THREE.Group();
+  group.position.set(center.x,-.09+terrainRelief(center.x,center.z),center.z);
+  group.rotation.y=Math.atan2(across.x,across.z);
+  game.scene.add(group);
+
+  const halfLength=layout.length*.5;
+  const deckHeight=z=>.16+layout.rise*(1-(z/halfLength)*(z/halfLength));
+  const deckGeometry=new THREE.BoxGeometry(layout.width,.12,.19);
+  const deckMaterial=new THREE.MeshStandardMaterial({
+    color:'#fff',roughness:.92,flatShading:true
+  });
+  const plankCount=17;
+  const deck=new THREE.InstancedMesh(deckGeometry,deckMaterial,plankCount);
+  const dummy=new THREE.Object3D(),color=new THREE.Color();
+  const plankPalette=['#9c704b','#a67b52','#8d6242','#b1875d'];
+  for(let i=0;i<plankCount;i++){
+    const z=-1.62+i*.2025;
+    dummy.position.set(0,deckHeight(z),z);
+    dummy.rotation.set(0,(i%3-1)*.008,0);
+    dummy.updateMatrix();deck.setMatrixAt(i,dummy.matrix);
+    color.set(plankPalette[i%plankPalette.length]);deck.setColorAt(i,color);
+  }
+  deck.castShadow=true;deck.receiveShadow=true;deck.frustumCulled=false;
+  group.add(deck);
+
+  const beamGeometry=new THREE.BoxGeometry(layout.width+.12,.14,.16);
+  const beamMaterial=new THREE.MeshStandardMaterial({color:'#76543d',roughness:.96,flatShading:true});
+  const beams=new THREE.InstancedMesh(beamGeometry,beamMaterial,5);
+  [-1.42,-.71,0,.71,1.42].forEach((z,index)=>{
+    dummy.position.set(0,deckHeight(z)-.12,z);
+    dummy.rotation.set(0,0,0);dummy.updateMatrix();beams.setMatrixAt(index,dummy.matrix);
+  });
+  beams.castShadow=false;beams.receiveShadow=true;group.add(beams);
+
+  const footingGeometry=new THREE.BoxGeometry(.46,.3,.5);
+  const footingMaterial=new THREE.MeshStandardMaterial({color:'#918d79',roughness:1,flatShading:true});
+  const footings=new THREE.InstancedMesh(footingGeometry,footingMaterial,4);
+  let footingIndex=0;
+  for(const x of [-1.04,1.04]){
+    for(const z of [-1.72,1.72]){
+      dummy.position.set(x,.015,z);dummy.rotation.set(0,0,0);
+      dummy.updateMatrix();footings.setMatrixAt(footingIndex++,dummy.matrix);
+    }
+  }
+  footings.castShadow=false;footings.receiveShadow=true;group.add(footings);
+
+  const postGeometry=new THREE.BoxGeometry(.11,.7,.11);
+  const postMaterial=new THREE.MeshStandardMaterial({color:'#855f42',roughness:.94,flatShading:true});
+  const posts=new THREE.InstancedMesh(postGeometry,postMaterial,14);
+  let postIndex=0;
+  for(const x of [-1.08,1.08]){
+    for(let i=0;i<7;i++){
+      const z=-1.4+i*.4667;
+      dummy.position.set(x,deckHeight(z)+.39,z);
+      dummy.rotation.set(0,0,0);dummy.updateMatrix();posts.setMatrixAt(postIndex++,dummy.matrix);
+    }
+  }
+  posts.castShadow=false;posts.receiveShadow=false;group.add(posts);
+
+  const railGeometry=new THREE.BoxGeometry(.14,.14,.49);
+  const railMaterial=new THREE.MeshStandardMaterial({color:'#76543d',roughness:.94,flatShading:true});
+  const rails=new THREE.InstancedMesh(railGeometry,railMaterial,12);
+  let railIndex=0;
+  for(const x of [-1.08,1.08]){
+    for(let i=0;i<6;i++){
+      const z=-1.175+i*.47;
+      const before=deckHeight(z-.235),after=deckHeight(z+.235);
+      dummy.position.set(x,deckHeight(z)+.74,z);
+      dummy.rotation.set(-Math.atan((after-before)/.47),0,0);
+      dummy.updateMatrix();rails.setMatrixAt(railIndex++,dummy.matrix);
+    }
+  }
+  rails.castShadow=false;rails.receiveShadow=false;group.add(rails);
+  game.riverBridge={group,deck,beams,posts,rails,footings};
+}
+
+function addTributaryStream(game,waterMaterial){
+  const curve=new THREE.CatmullRomCurve3(
+    RIVER_TRIBUTARY_POINTS.map(([x,z])=>new THREE.Vector3(x,-.017,z))
+  );
+  const samples=curve.getPoints(48),positions=[],uv=[],indices=[];
   for(let i=0;i<samples.length;i++){
-    const p=samples[i],t=curve.getTangent(i/(samples.length-1));
-    const side=new THREE.Vector3(t.z,0,-t.x).normalize();
-    const width=1.05+.18*Math.sin(i*.21);
-    const left=p.clone().addScaledVector(side,width),right=p.clone().addScaledVector(side,-width);
+    const point=samples[i],tangent=curve.getTangent(i/(samples.length-1));
+    const side=new THREE.Vector3(tangent.z,0,-tangent.x).normalize();
+    const width=.31+.08*Math.sin(i*.17);
+    const left=point.clone().addScaledVector(side,width);
+    const right=point.clone().addScaledVector(side,-width);
     positions.push(left.x,left.y,left.z,right.x,right.y,right.z);
     uv.push(0,i/(samples.length-1),1,i/(samples.length-1));
     if(i<samples.length-1){const a=i*2;indices.push(a,a+1,a+2,a+1,a+3,a+2);}
   }
   const geometry=new THREE.BufferGeometry();
   geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
-  geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geometry.setIndex(indices);geometry.computeVertexNormals();
-  const waterMat=new THREE.MeshPhysicalMaterial({color:'#78bfce',roughness:.24,metalness:.08,transparent:true,opacity:.9,side:THREE.DoubleSide,clearcoat:.65,clearcoatRoughness:.2});
-  const water=new THREE.Mesh(geometry,waterMat);water.receiveShadow=true;game.scene.add(water);game.waterMaterial=waterMat;
-  const bankMaterial=new THREE.MeshStandardMaterial({color:'#d0b886',roughness:1,flatShading:true});
-  for(const [x,z] of points){const pebble=new THREE.Mesh(new THREE.IcosahedronGeometry(.28,0),bankMaterial);pebble.position.set(x,-.01,z+(x%2?.95:-.95));pebble.scale.set(1,.4,.65);game.scene.add(pebble);}
-  game.riverCurve=curve;
+  geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  geometry.setIndex(indices);geometry.computeVertexNormals();
+  const stream=new THREE.Mesh(geometry,waterMaterial);
+  stream.receiveShadow=false;game.scene.add(stream);game.tributaryCurve=curve;
 }
+
+function addWater(game){
+  const curve=new THREE.CatmullRomCurve3(
+    RIVER_CONTROL_POINTS.map(([x,z])=>new THREE.Vector3(x,-.025,z))
+  );
+  const samples=curve.getPoints(120),positions=[],uv=[],indices=[];
+  for(let i=0;i<samples.length;i++){
+    const point=samples[i],tangent=curve.getTangent(i/(samples.length-1));
+    const side=new THREE.Vector3(tangent.z,0,-tangent.x).normalize();
+    const width=1.05+.18*Math.sin(i*.21);
+    const left=point.clone().addScaledVector(side,width);
+    const right=point.clone().addScaledVector(side,-width);
+    positions.push(left.x,left.y,left.z,right.x,right.y,right.z);
+    uv.push(0,i/(samples.length-1),1,i/(samples.length-1));
+    if(i<samples.length-1){const a=i*2;indices.push(a,a+1,a+2,a+1,a+3,a+2);}
+  }
+  const geometry=new THREE.BufferGeometry();
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+  geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  geometry.setIndex(indices);geometry.computeVertexNormals();
+  const waterMaterial=new THREE.MeshPhysicalMaterial({
+    color:'#78bfce',roughness:.24,metalness:.08,transparent:true,opacity:.9,
+    side:THREE.DoubleSide,clearcoat:.65,clearcoatRoughness:.2
+  });
+  const water=new THREE.Mesh(geometry,waterMaterial);
+  water.receiveShadow=true;game.scene.add(water);game.waterMaterial=waterMaterial;
+  game.riverCurve=curve;
+
+  addRiverBanks(game,curve);
+  addTributaryStream(game,waterMaterial);
+  addRiverBridge(game,curve);
+}
+
 
 export function buildMeadowArena(game){
   game.treeTops=[];game.windmills=[];game.windShaders=[];game.effectsGround=[];
