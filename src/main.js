@@ -4,7 +4,7 @@ import { clone as cloneSkinnedModel } from 'three/addons/utils/SkeletonUtils.js'
 import { buildLighting as buildArtLighting, buildArena as buildArtArena, buildFrogWizardFallback, animateWorld } from './world-art.js';
 import { recognizeGesture, SPELLS } from './gesture.js';
 import { gestureTerminationForEvent } from './gesture-session.js';
-import { FIREBALL_BURN, canSpreadFire, findFireSpreadTarget, isFireballCombustible } from './fireball-mechanics.js';
+import { FIREBALL_BURN, advanceFireBurnState, createFireBurnState, findFireSpreadTarget, isFireballCombustible } from './fireball-mechanics.js';
 import { gestureAimScreenPoint } from './spell-targeting.js';
 import { cameraRelativeMovement } from './camera-controls.js';
 import { WorldStreamer, WORLD_RADIUS_METERS } from './world-stream.js';
@@ -213,7 +213,7 @@ class FrogWizardGame {
       const brace=new THREE.Mesh(new THREE.BoxGeometry(width*.82,height*.11,.12),new THREE.MeshStandardMaterial({color:'#c49b70'}));brace.position.y=height*.38;brace.rotation.z=Math.PI/4;group.add(brace);
     }
     const edge=new THREE.LineSegments(new THREE.EdgesGeometry(body.geometry),new THREE.LineBasicMaterial({color:'#1e1820',transparent:true,opacity:.35}));edge.position.copy(body.position);group.add(edge);
-    const propState={group,body,mat,type,baseColor:palette[type],height,hp,radius:Math.max(.38,width*.58),velocity:new THREE.Vector2(),spin:rand(-.2,.2),frozen:0,burning:null,burnVisuals:[],destroyed:false};
+    const propState={group,body,mat,type,baseColor:palette[type],restoreColor:({crate:'#956342',barrel:'#70452f',vase:'#a66f70',stone:'#686b7a'})[type],height,hp,radius:Math.max(.38,width*.58),velocity:new THREE.Vector2(),spin:rand(-.2,.2),frozen:0,burning:null,burnVisuals:[],destroyed:false};
     this.props.push(propState);this.obstacles.push(propState);
   }
 
@@ -767,13 +767,7 @@ class FrogWizardGame {
     prop.mat.color.set('#d98a42');
     prop.mat.emissive.set('#ff5a1f');
     prop.mat.emissiveIntensity = .72;
-    prop.burning = {
-      remaining: FIREBALL_BURN.duration,
-      tick: FIREBALL_BURN.tickInterval,
-      spread: FIREBALL_BURN.spreadDelay,
-      chainDepth,
-      hasSpread: false
-    };
+    prop.burning = createFireBurnState(chainDepth);
 
     const flameColors = ['#ff5428', '#ff9a36', '#ffe29a'];
     flameColors.forEach((color, index) => {
@@ -820,8 +814,7 @@ class FrogWizardGame {
     const burn = prop.burning;
     if (!burn) return;
 
-    burn.remaining -= dt;
-    burn.tick -= dt;
+    const progress = advanceFireBurnState(burn, dt);
 
     prop.burnVisuals.forEach((flame, index) => {
       const phase = this.worldTime * (5.2 + index * .65) + index * 1.9;
@@ -831,8 +824,7 @@ class FrogWizardGame {
       flame.material.opacity = .58 + (Math.sin(phase) + 1) * .13;
     });
 
-    if (burn.tick <= 0 && burn.remaining > 0) {
-      burn.tick += FIREBALL_BURN.tickInterval;
+    if (progress.shouldTick) {
       prop.hp -= FIREBALL_BURN.tickDamage;
       if (prop.hp <= 0) {
         const direction = new THREE.Vector2(
@@ -846,16 +838,12 @@ class FrogWizardGame {
       }
     }
 
-    if (canSpreadFire(burn.chainDepth, burn.hasSpread)) {
-      burn.spread -= dt;
-      if (burn.spread <= 0) {
-        burn.hasSpread = true;
-        const next = findFireSpreadTarget(prop, this.props, FIREBALL_BURN.spreadRadius);
-        if (next) this.igniteProp(next, burn.chainDepth + 1);
-      }
+    if (progress.shouldSpread) {
+      const next = findFireSpreadTarget(prop, this.props, FIREBALL_BURN.spreadRadius);
+      if (next) this.igniteProp(next, burn.chainDepth + 1);
     }
 
-    if (burn.remaining <= 0) this.extinguishProp(prop);
+    if (progress.expired) this.extinguishProp(prop);
   }
 
   freezeProp(p,t){
@@ -996,7 +984,7 @@ class FrogWizardGame {
       if (prop.frozen > 0) {
         prop.frozen = Math.max(0, prop.frozen - dt);
         if (!prop.frozen) {
-          prop.mat.color.set(prop.baseColor);
+          prop.mat.color.set(prop.restoreColor);
           prop.mat.emissive.set('#000000');
           prop.mat.emissiveIntensity = 0;
         }
