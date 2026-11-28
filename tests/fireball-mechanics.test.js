@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   FIREBALL_BURN,
+  advanceFireBurnState,
   canSpreadFire,
+  createFireBurnState,
   findFireSpreadTarget,
   isFireballCombustible
 } from '../src/fireball-mechanics.js';
@@ -70,4 +72,54 @@ test('a burning prop gets at most one spread attempt and chains are depth-limite
   assert.equal(canSpreadFire(0, true), false);
   assert.equal(canSpreadFire(-1, false), false);
   assert.equal(canSpreadFire(1.5, false), false);
+});
+
+test('burn damage ticks on a fixed interval and expires after its lifetime', () => {
+  const burn = createFireBurnState(0);
+  let ticks = 0;
+  let expired = false;
+
+  for (let frame = 0; frame < 66; frame++) {
+    const result = advanceFireBurnState(burn, .05);
+    if (result.shouldTick) ticks++;
+    expired = result.expired;
+  }
+
+  assert.equal(ticks, 5);
+  assert.equal(expired, true);
+});
+
+test('each burning prop gets one delayed spread opportunity', () => {
+  const burn = createFireBurnState(0);
+  let spreadEvents = 0;
+
+  for (let frame = 0; frame < 20; frame++) {
+    const result = advanceFireBurnState(burn, .05);
+    if (result.shouldSpread) spreadEvents++;
+  }
+
+  assert.equal(spreadEvents, 1);
+  assert.equal(burn.hasSpread, true);
+  assert.equal(advanceFireBurnState(burn, .05).shouldSpread, false);
+});
+
+test('the final burn state at chain depth two cannot spread', () => {
+  const burn = createFireBurnState(2);
+  let spreadEvents = 0;
+
+  for (let frame = 0; frame < 30; frame++) {
+    if (advanceFireBurnState(burn, .05).shouldSpread) spreadEvents++;
+  }
+
+  assert.equal(spreadEvents, 0);
+});
+
+test('invalid elapsed time cannot advance or trigger fire events', () => {
+  const burn = createFireBurnState(0);
+  const initialRemaining = burn.remaining;
+  const result = advanceFireBurnState(burn, Number.NaN);
+  assert.equal(result.shouldTick, false);
+  assert.equal(result.shouldSpread, false);
+  assert.equal(result.expired, false);
+  assert.equal(burn.remaining, initialRemaining);
 });
