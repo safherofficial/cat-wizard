@@ -748,7 +748,7 @@ export const RIVER_BRIDGE_LAYOUT = Object.freeze({
 });
 
 export const RIVER_TRIBUTARY_POINTS = Object.freeze([
-  [14.2,-14.3],[13.2,-12.6],[12.0,-10.9],[10.9,-9.05]
+  [14.2,-5.1],[13.2,-6.3],[12.0,-7.8],[10.9,-9.05]
 ].map(point=>Object.freeze(point)));
 
 function makeRiverBankGeometry(curve,bankSide){
