@@ -1,6 +1,6 @@
-# Cat Wizard — Three.js browser edition
+# Frog Wizard — Three.js browser edition
 
-Cat Wizard now runs as a native browser game built with Three.js. Unity is no longer part of the production runtime or web build pipeline.
+Frog Wizard now runs as a native browser game built with Three.js. Unity is no longer part of the production runtime or web build pipeline.
 
 ## Stack
 
@@ -31,14 +31,14 @@ The deployable site is written to `dist/`.
 | Gesture | Spell | Effect |
 | --- | --- | --- |
 | Circle | Fireball | Traveling fire projectile and impact burst. |
-| Lightning | Thunderbolt | Strike that damages objects and wisps along its path. |
-| Triangle | Frost | Area pulse that chills and temporarily freezes targets. |
-| Spiral | Gravity | Temporary vortex pulling movable objects and wisps inward, with an impact pulse for wisps in range. |
+| Lightning | Thunderbolt | Strike that damages destructible objects along its path. |
+| Triangle | Frost | Area pulse that chills and temporarily freezes destructible objects. |
+| Spiral | Gravity | Temporary vortex pulling movable objects inward. |
 | Star | Chaos | Wide, high-impact blast. |
 
 ## Gameplay
 
-The scene is a stylized painted meadow built from a seeded 2048×1536 ground texture, 9,000 animated instanced grass blades, nearly 1,000 flower clusters, tree canopies, bushes, a winding river, a cottage, a working windmill, hills, standing stones and floating fireflies. At its centre, a broken stone ring surrounds a levitating mana core. Frog Wizard is loaded through Three.js GLTFLoader from an optimized 8.79 MB rigged GLB. Its WebP texture atlas preserves both 2048×2048 maps and the base-color alpha channel, cutting the 20.85 MB PNG master by 57.9% without changing mesh geometry, skeleton, weights or five animation clips. `EXT_texture_webp` is a required glTF extension supported by the Three.js 0.187.0 GLTFLoader. The runtime clones the skinned hierarchy with SkeletonUtils, normalizes model height and ground pivot, enables mesh shadows, and preserves the original procedural cat as a fallback if the external asset fails. The controller crossfades between Idle and Walk, uses Shift for Run, plays Cast on successful spells and Hit on damage, and slows the animation mixer together with the world while a glyph is being drawn. Instanced grass bends in the wind and fireflies drift above the flowers. Three faceted cursed wisps pursue the player. Destructible props, player health, invulnerability, respawn and the five gesture spells are retained. The follow camera is closer to the character to emphasize the third-person adventure view.
+The scene is a stylized painted meadow built from a seeded 2048×1536 ground texture, 9,000 animated instanced grass blades, nearly 1,000 flower clusters, tree canopies, bushes, a winding river, a cottage, a working windmill, hills, standing stones and floating fireflies. At its centre, a broken stone ring surrounds a levitating mana core. Frog Wizard is loaded through Three.js GLTFLoader from an optimized 8.79 MB rigged GLB. Its WebP texture atlas preserves both 2048×2048 maps and the base-color alpha channel, cutting the 20.85 MB PNG master by 57.9% without changing mesh geometry, skeleton, weights or five animation clips. `EXT_texture_webp` is a required glTF extension supported by the Three.js 0.187.0 GLTFLoader. The runtime clones the skinned hierarchy with SkeletonUtils, normalizes model height and ground pivot, enables mesh shadows, and uses a frog-shaped green fallback if the external asset is unavailable; no cat fallback is constructed. The controller crossfades between Idle and Walk, uses Shift for Run, plays Cast on successful spells and slows the animation mixer together with the world while a glyph is being drawn. The Hit clip remains in the GLB for a future player-damage mechanic; no enemy damage is active in this free-play build. Instanced grass bends in the wind and fireflies drift above the flowers. There are no combat enemies or enemy AI. The five spells interact with the destructible environment, and the HUD tracks shattered objects. The follow camera is closer to the character to emphasize the third-person adventure view.
 
 ## Blender character asset
 
@@ -50,7 +50,7 @@ The repository includes `blender/CatWizard_Blender293_CharacterBuilder.zip`, a s
 
 ## Deployment
 
-Every push to `main`, or a manual run of **Cat Wizard Web**, runs `npm install`, `npm test`, `npm run build`, verifies the generated static files and publishes `dist/` through GitHub Pages.
+Every push to `main`, or a manual run of **Frog Wizard Web**, runs `npm install`, `npm test`, `npm run build`, verifies the generated static files and publishes `dist/` through GitHub Pages.
 
 The first Pages deployment requires **Repository → Settings → Pages → Build and deployment → Source → GitHub Actions**. No Unity license or Vercel integration is involved.
 

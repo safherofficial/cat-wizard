@@ -1,22 +1,22 @@
-# Cat Wizard
+# Frog Wizard
 
 **A little magic. A lot of attitude.**
 
-Cat Wizard is a top-down fantasy action prototype starring a distinguished grey cat wizard. Its defining mechanic is gesture-cast magic: draw one continuous symbol with the mouse, touchscreen, or pen; the world slows while the stroke is being drawn; release to cast.
+Frog Wizard is a top-down fantasy adventure prototype starring the rigged frog wizard. Its defining mechanic is gesture-cast magic: draw one continuous symbol with the mouse, touchscreen, or pen; the world slows while the stroke is being drawn; release to cast.
 
 ## Current build — Three.js browser edition
 
-The game now runs natively in the browser on **Three.js 0.187.0** with **Vite 8.4.0**. Unity is no longer used for the game runtime or browser build.
+Frog Wizard now runs natively in the browser on **Three.js 0.187.0** with **Vite 8.4.0**. Unity is no longer used for the game runtime or browser build.
 
 - A hand-painted meadow arena with a winding dirt path, river, swaying 3D grass, wildflowers, trees, cottage, windmill, standing stones, fireflies and a floating spell core.
-- Frog Wizard is the main character, loaded from an optimized 8.79 MB rigged GLB with a 21-joint skeleton and five animation clips: Idle, Walk, Run, Cast and Hit. WebP textures retain their original 2048×2048 resolution and base-color alpha, reducing the exported asset by 57.9% compared with the 20.85 MB Blender GLB. The runtime normalizes model height and ground pivot, enables mesh shadows, and keeps the original procedural cat as a safe fallback if the external asset cannot be reached.
+- Frog Wizard is the main character, loaded from an optimized 8.79 MB rigged GLB with a 21-joint skeleton and five animation clips: Idle, Walk, Run, Cast and Hit. WebP textures retain their original 2048×2048 resolution and base-color alpha, reducing the exported asset by 57.9% compared with the 20.85 MB Blender GLB. The runtime normalizes model height and ground pivot, enables mesh shadows, and uses a distinct green Frog Wizard fallback while the external asset loads or if the network is unavailable; a cat is never instantiated.
 - Desktop movement with WASD or arrow keys; hold Shift to run.
 - Touch movement on the left side and independent spell drawing on the right side.
 - Five normalized one-stroke gesture templates with forward/reverse recognition and rejection of short or straight strokes.
 - World time slows to 15% during drawing and eases back over 250 ms after release.
 - Fireball, Thunderbolt, Frost, Gravity and Chaos effects.
 - Destructible crates, barrels, vases and stone props with knockback and debris.
-- Three pursuing cursed wisps with safe initial spacing, player health, temporary invulnerability and arena respawn.
+- No combat enemies: the meadow is a free-play destruction playground with 12 breakable props.
 - Responsive browser HUD and fullscreen mode.
 
 ## Blender character source
@@ -57,8 +57,6 @@ src/
   main.js           Three.js scene, controls, combat and runtime loop
   gesture.js        one-stroke recognizer and spell templates
   style.css         responsive browser shell and HUD
-public/assets/
-  cat-wizard.webp  full original cat artwork, transparent WebP
 tests/
   gesture.test.js   gesture classification checks
 docs/
