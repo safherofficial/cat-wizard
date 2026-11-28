@@ -4,6 +4,7 @@ import { clone as cloneSkinnedModel } from 'three/addons/utils/SkeletonUtils.js'
 import { buildLighting as buildArtLighting, buildArena as buildArtArena, buildFrogWizardFallback, animateWorld } from './world-art.js';
 import { recognizeGesture, SPELLS } from './gesture.js';
 import { gestureTerminationForEvent } from './gesture-session.js';
+import { FIREBALL_BURN, canSpreadFire, findFireSpreadTarget, isFireballCombustible } from './fireball-mechanics.js';
 import { gestureAimScreenPoint } from './spell-targeting.js';
 import { cameraRelativeMovement } from './camera-controls.js';
 import { WorldStreamer, WORLD_RADIUS_METERS } from './world-stream.js';
@@ -212,7 +213,7 @@ class FrogWizardGame {
       const brace=new THREE.Mesh(new THREE.BoxGeometry(width*.82,height*.11,.12),new THREE.MeshStandardMaterial({color:'#c49b70'}));brace.position.y=height*.38;brace.rotation.z=Math.PI/4;group.add(brace);
     }
     const edge=new THREE.LineSegments(new THREE.EdgesGeometry(body.geometry),new THREE.LineBasicMaterial({color:'#1e1820',transparent:true,opacity:.35}));edge.position.copy(body.position);group.add(edge);
-    const propState={group,body,mat,type,hp,radius:Math.max(.38,width*.58),velocity:new THREE.Vector2(),spin:rand(-.2,.2),frozen:0,destroyed:false};
+    const propState={group,body,mat,type,baseColor:palette[type],height,hp,radius:Math.max(.38,width*.58),velocity:new THREE.Vector2(),spin:rand(-.2,.2),frozen:0,burning:null,burnVisuals:[],destroyed:false};
     this.props.push(propState);this.obstacles.push(propState);
   }
 
@@ -744,9 +745,128 @@ class FrogWizardGame {
     if(spell==='Gravity')dir.multiplyScalar(-1);p.velocity.addScaledVector(dir,impulse*.16);p.spin+=rand(-1,1)*Math.max(.3,impulse*.05);p.hp-=damage;
     if(spell==='Frost')this.freezeProp(p,1.35);if(p.hp<=0)this.shatter(p,dir);
   }
-  freezeProp(p,t){p.frozen=t;p.mat.color.set('#83d8ff');p.mat.emissive=new THREE.Color('#245d82');p.mat.emissiveIntensity=.45;}
+  igniteFlammableProps(center) {
+    this.props.forEach(prop => {
+      if (prop.destroyed || !isFireballCombustible(prop.type)) return;
+      if (dist(prop.group.position, center) <= FIREBALL_BURN.ignitionRadius) {
+        this.igniteProp(prop, 0);
+      }
+    });
+  }
+
+  igniteProp(prop, chainDepth = 0) {
+    if (
+      !prop ||
+      prop.destroyed ||
+      prop.burning ||
+      !isFireballCombustible(prop.type)
+    ) return false;
+
+    // Fire melts an existing frost status before taking hold.
+    prop.frozen = 0;
+    prop.mat.color.set('#d98a42');
+    prop.mat.emissive.set('#ff5a1f');
+    prop.mat.emissiveIntensity = .72;
+    prop.burning = {
+      remaining: FIREBALL_BURN.duration,
+      tick: FIREBALL_BURN.tickInterval,
+      spread: FIREBALL_BURN.spreadDelay,
+      chainDepth,
+      hasSpread: false
+    };
+
+    const flameColors = ['#ff5428', '#ff9a36', '#ffe29a'];
+    flameColors.forEach((color, index) => {
+      const flame = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: this.glowTexture,
+        color,
+        transparent: true,
+        opacity: .8 - index * .12,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false
+      }));
+      flame.position.set(
+        (index - 1) * .17,
+        prop.height * (.62 + index * .13),
+        (index - 1) * -.055
+      );
+      flame.scale.set(.58 - index * .07, .88 - index * .12, 1);
+      prop.group.add(flame);
+      prop.burnVisuals.push(flame);
+    });
+
+    this.status('Fire spreading · combustible object ignited');
+    return true;
+  }
+
+  extinguishProp(prop) {
+    if (!prop?.burning) return false;
+    prop.burning = null;
+
+    prop.burnVisuals.forEach(flame => {
+      prop.group.remove(flame);
+      flame.material?.dispose();
+    });
+    prop.burnVisuals = [];
+
+    prop.mat.color.set(prop.baseColor);
+    prop.mat.emissive.set('#000000');
+    prop.mat.emissiveIntensity = 0;
+    return true;
+  }
+
+  updateBurningProp(prop, dt) {
+    const burn = prop.burning;
+    if (!burn) return;
+
+    burn.remaining -= dt;
+    burn.tick -= dt;
+
+    prop.burnVisuals.forEach((flame, index) => {
+      const phase = this.worldTime * (5.2 + index * .65) + index * 1.9;
+      flame.position.x = (index - 1) * .17 + Math.sin(phase) * .055;
+      flame.position.y = prop.height * (.62 + index * .13) + Math.sin(phase * 1.25) * .075;
+      flame.material.rotation = Math.sin(phase * .7) * .12;
+      flame.material.opacity = .58 + (Math.sin(phase) + 1) * .13;
+    });
+
+    if (burn.tick <= 0 && burn.remaining > 0) {
+      burn.tick += FIREBALL_BURN.tickInterval;
+      prop.hp -= FIREBALL_BURN.tickDamage;
+      if (prop.hp <= 0) {
+        const direction = new THREE.Vector2(
+          prop.group.position.x - this.player.position.x,
+          prop.group.position.z - this.player.position.z
+        );
+        if (direction.lengthSq() < .001) direction.set(1, 0);
+        direction.normalize();
+        this.shatter(prop, direction);
+        return;
+      }
+    }
+
+    if (canSpreadFire(burn.chainDepth, burn.hasSpread)) {
+      burn.spread -= dt;
+      if (burn.spread <= 0) {
+        burn.hasSpread = true;
+        const next = findFireSpreadTarget(prop, this.props, FIREBALL_BURN.spreadRadius);
+        if (next) this.igniteProp(next, burn.chainDepth + 1);
+      }
+    }
+
+    if (burn.remaining <= 0) this.extinguishProp(prop);
+  }
+
+  freezeProp(p,t){
+    if (p.burning) this.extinguishProp(p);
+    p.frozen=t;
+    p.mat.color.set('#83d8ff');
+    p.mat.emissive.set('#245d82');
+    p.mat.emissiveIntensity=.45;
+  }
   shatter(p,dir){
-    p.destroyed=true;this.propsDestroyed+=1;const pos=p.group.position.clone(),color=p.mat.color.clone();this.scene.remove(p.group);
+    p.destroyed=true;this.propsDestroyed+=1;const pos=p.group.position.clone(),color=p.mat.color.clone();this.scene.remove(p.group);disposeObjectTree(p.group);
     for(let i=0;i<8;i++){const size=rand(.08,.2),o=new THREE.Mesh(new THREE.BoxGeometry(size,size,size),new THREE.MeshStandardMaterial({color}));o.position.set(pos.x+rand(-.28,.28),rand(.25,.9),pos.z+rand(-.28,.28));o.rotation.set(rand(0,Math.PI),rand(0,Math.PI),rand(0,Math.PI));this.scene.add(o);this.debris.push({object:o,v:new THREE.Vector3(dir.x*rand(1.5,3.8)+rand(-1,1),rand(1,3),dir.y*rand(1.5,3.8)+rand(-1,1)),age:0,duration:1.5});}
     this.burst(new THREE.Vector3(pos.x,.4,pos.z),'#d0a47b',8,1.2);
     this.updateHud();
@@ -864,10 +984,43 @@ class FrogWizardGame {
       }
     }
   }
-  updateProps(dt){
-    this.props.forEach(p=>{if(p.destroyed)return;if(p.frozen>0){p.frozen=Math.max(0,p.frozen-dt);if(!p.frozen){p.mat.color.set(({crate:'#956342',barrel:'#70452f',vase:'#a66f70',stone:'#686b7a'})[p.type]);p.mat.emissiveIntensity=0;}return;}
-      p.group.position.x+=p.velocity.x*dt;p.group.position.z+=p.velocity.y*dt;p.group.rotation.y+=p.spin*dt;p.velocity.multiplyScalar(Math.exp(-dt*1.55));p.spin*=Math.exp(-dt*1.6);
-      if(Math.abs(p.group.position.x)>12.2){p.group.position.x=clamp(p.group.position.x,-12.2,12.2);p.velocity.x*=-.42;}if(Math.abs(p.group.position.z)>6.7){p.group.position.z=clamp(p.group.position.z,-6.7,6.7);p.velocity.y*=-.42;}
+  updateProps(dt) {
+    this.props.forEach(prop => {
+      if (prop.destroyed) return;
+
+      if (prop.burning) {
+        this.updateBurningProp(prop, dt);
+        if (prop.destroyed || prop.burning) {
+          if (prop.destroyed || prop.frozen <= 0) {
+            if (prop.destroyed) return;
+          }
+        }
+      }
+
+      if (prop.frozen > 0) {
+        prop.frozen = Math.max(0, prop.frozen - dt);
+        if (!prop.frozen) {
+          prop.mat.color.set(prop.baseColor);
+          prop.mat.emissive.set('#000000');
+          prop.mat.emissiveIntensity = 0;
+        }
+        return;
+      }
+
+      prop.group.position.x += prop.velocity.x * dt;
+      prop.group.position.z += prop.velocity.y * dt;
+      prop.group.rotation.y += prop.spin * dt;
+      prop.velocity.multiplyScalar(Math.exp(-dt * 1.55));
+      prop.spin *= Math.exp(-dt * 1.6);
+
+      if (Math.abs(prop.group.position.x) > 12.2) {
+        prop.group.position.x = clamp(prop.group.position.x, -12.2, 12.2);
+        prop.velocity.x *= -.42;
+      }
+      if (Math.abs(prop.group.position.z) > 6.7) {
+        prop.group.position.z = clamp(prop.group.position.z, -6.7, 6.7);
+        prop.velocity.y *= -.42;
+      }
     });
   }
   updateEffects(dt){
@@ -877,7 +1030,7 @@ class FrogWizardGame {
         e.object.rotation.y+=dt*5;e.object.rotation.z+=dt*2.4;
         const trailStep=Math.floor(e.age*18);
         if(trailStep!==e.lastTrail){e.lastTrail=trailStep;this.burst(e.object.position,'#ffad5c',2,.28);}
-        if(t>=1){const impact=e.impactTarget||e.target;this.radial('Fireball',impact,2.1,1.25,'#ff875a',11,0);this.burst(new THREE.Vector3(impact.x,impact.y+.48,impact.z),'#fff0b3',18,1.35);this.scene.remove(e.object);this.disposeEffectObject(e.object);this.effects.splice(i,1);continue;}
+        if(t>=1){const impact=e.impactTarget||e.target;this.radial('Fireball',impact,FIREBALL_BURN.blastRadius,FIREBALL_BURN.explosionDamage,'#ff875a',FIREBALL_BURN.explosionImpulse,0);this.igniteFlammableProps(impact);this.burst(new THREE.Vector3(impact.x,impact.y+.48,impact.z),'#fff0b3',22,1.45);this.scene.remove(e.object);this.disposeEffectObject(e.object);this.effects.splice(i,1);continue;}
       }
       if(e.kind==='ring'){e.object.scale.setScalar(.6+t*e.scale);e.object.material.opacity=1-t;}
       if(e.kind==='gravity'){e.object.scale.setScalar(.8+t*4.2);e.object.rotation.y+=dt*2.7;e.object.material.opacity=.95-t*.5;
