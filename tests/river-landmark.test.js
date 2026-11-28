@@ -47,7 +47,7 @@ test('the narrow tributary meets the main river near its eastern bank', () => {
   for (const point of RIVER_TRIBUTARY_POINTS) {
     assert.ok(Object.isFrozen(point));
     assert.ok(point.every(Number.isFinite));
-    assert.ok(Math.abs(point[0]) <= 20 && point[1] >= -16 && point[1] <= -8);
+    assert.ok(Math.abs(point[0]) <= 20 && point[1] >= -10 && point[1] <= -4);
   }
 
   const [joinX, joinZ] = RIVER_TRIBUTARY_POINTS.at(-1);
