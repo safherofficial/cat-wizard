@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinnedModel } from 'three/addons/utils/SkeletonUtils.js';
 import { buildLighting as buildArtLighting, buildArena as buildArtArena, buildFrogWizardFallback, animateWorld } from './world-art.js';
 import { recognizeGesture, SPELLS } from './gesture.js';
+import { gestureTerminationForEvent } from './gesture-session.js';
 import { cameraRelativeMovement } from './camera-controls.js';
 import { WorldStreamer, WORLD_RADIUS_METERS } from './world-stream.js';
 import './style.css';
@@ -361,7 +362,7 @@ class FrogWizardGame {
       this.cameraPointer = null;
       this.cameraLastPointer = null;
       this.canvas.classList.remove('camera-orbiting');
-      if (this.spellPointer !== null) this.endGesture();
+      if (this.spellPointer !== null) this.cancelGesture('blur');
     });
 
     this.canvas.addEventListener('contextmenu', e => e.preventDefault());
@@ -445,7 +446,12 @@ class FrogWizardGame {
         this.moveOrigin = null;
         this.touchMove.set(0,0);
       }
-      if (e.pointerId === this.spellPointer) this.endGesture();
+
+      if (e.pointerId === this.spellPointer) {
+        const termination = gestureTerminationForEvent(e.type);
+        if (termination === 'complete') this.completeGesture();
+        else if (termination === 'cancel') this.cancelGesture(e.type);
+      }
     };
     this.canvas.addEventListener('pointerup', release);
     this.canvas.addEventListener('pointercancel', release);
@@ -481,15 +487,51 @@ class FrogWizardGame {
     this.strokeLine.frustumCulled=false;this.scene.add(this.strokeLine);
   }
 
-  endGesture() {
-    if(this.spellPointer===null)return;
-    this.spellPointer=null;
-    const result=recognizeGesture(this.stroke);
-    const target=this.stroke.length?this.screenToWorld(this.stroke.at(-1)):this.player.position.clone();
-    if(result)this.cast(result.spell,target,result.confidence);
-    else{this.lastSpell='Unrecognized glyph';this.status('The glyph slipped. Draw one clear, continuous stroke.');this.updateHud();}
-    if(this.strokeLine){this.scene.remove(this.strokeLine);this.strokeLine.geometry.dispose();this.strokeLine.material.dispose();this.strokeLine=null;}
-    this.stroke=[];this.restore={from:this.timeScale,elapsed:0,duration:.25};
+  clearGestureStroke() {
+    if (this.strokeLine) {
+      this.scene.remove(this.strokeLine);
+      this.strokeLine.geometry.dispose();
+      this.strokeLine.material.dispose();
+      this.strokeLine = null;
+    }
+    this.stroke = [];
+  }
+
+  completeGesture() {
+    if (this.spellPointer === null) return false;
+    this.spellPointer = null;
+
+    const stroke = this.stroke;
+    const result = recognizeGesture(stroke);
+    const target = stroke.length
+      ? this.screenToWorld(stroke.at(-1))
+      : this.player.position.clone();
+
+    if (result) {
+      this.cast(result.spell, target, result.confidence);
+    } else {
+      this.lastSpell = 'Unrecognized glyph';
+      this.status('The glyph slipped. Draw one clear, continuous stroke.');
+      this.updateHud();
+    }
+
+    this.clearGestureStroke();
+    this.restore = { from: this.timeScale, elapsed: 0, duration: .25 };
+    return true;
+  }
+
+  cancelGesture(reason = 'cancelled') {
+    const active = this.spellPointer !== null || this.stroke.length > 0 || this.strokeLine !== null;
+    if (!active) return false;
+
+    this.spellPointer = null;
+    this.clearGestureStroke();
+    this.timeScale = 1;
+    this.restore = null;
+    this.status(reason === 'blur'
+      ? 'Spell drawing cancelled · focus lost'
+      : 'Spell drawing cancelled');
+    return true;
   }
 
   cast(spell,target,confidence) {
