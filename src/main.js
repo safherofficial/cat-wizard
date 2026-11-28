@@ -908,6 +908,7 @@ class FrogWizardGame {
     this.clock.dispose();
     this.glowTexture.dispose();
     this.worldStreamer?.dispose();
+    if (this.aimPreview) disposeObjectTree(this.aimPreview);
     if(this.frogRoot)disposeObjectTree(this.frogRoot);
     this.renderer.dispose();
   }
