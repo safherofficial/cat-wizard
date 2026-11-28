@@ -272,6 +272,29 @@ const TREE_CANOPY_LAYOUTS = [
   [[0,.42,0,.86],[-.7,.32,.05,.72],[.7,.3,-.05,.74],[-.32,-.22,.2,.58],[.4,-.38,-.16,.62],[0,-.5,0,.58]]
 ];
 
+function addRootButtresses(parent,trunkMaterial){
+  const geometry=new THREE.CylinderGeometry(.19,.07,1,6);
+  const material=new THREE.MeshStandardMaterial({color:'#fff',roughness:.97,flatShading:true});
+  const roots=new THREE.InstancedMesh(geometry,material,4);
+  const dummy=new THREE.Object3D(),color=new THREE.Color();
+  const segments=[
+    [[-.05,.48,0],[-.82,.055,.34]],
+    [[.05,.46,0],[.78,.055,.42]],
+    [[0,.5,-.02],[.2,.055,-.82]],
+    [[-.02,.42,.04],[-.32,.055,.78]]
+  ];
+  segments.forEach(([start,end],index)=>{
+    const a=new THREE.Vector3(...start),b=new THREE.Vector3(...end);
+    const delta=b.clone().sub(a);
+    dummy.position.copy(a).add(b).multiplyScalar(.5);
+    dummy.scale.set(1,delta.length(),1);
+    dummy.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),delta.normalize());
+    dummy.updateMatrix();roots.setMatrixAt(index,dummy.matrix);
+    color.set(index%2?'#b88759':'#81583f');roots.setColorAt(index,color);
+  });
+  roots.castShadow=true;roots.receiveShadow=true;parent.add(roots);
+}
+
 function addTree(game,x,z,scale=1,phase=0,variant=0){
   const group=new THREE.Group();group.position.set(x,0,z);group.scale.setScalar(scale);game.scene.add(group);
   const trunkMaterial=new THREE.MeshStandardMaterial({color:'#81583f',roughness:.97,flatShading:true});
@@ -279,11 +302,8 @@ function addTree(game,x,z,scale=1,phase=0,variant=0){
   const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.2,.4,3.05,7),trunkMaterial);
   trunk.position.y=1.48;trunk.castShadow=true;trunk.receiveShadow=true;group.add(trunk);
 
-  // Exposed buttress roots make each tree feel anchored into the painted valley.
-  branch(group,[-.05,.48,0],[-.82,.055,.34],.16,trunkMaterial);
-  branch(group,[.05,.46,0],[.78,.055,.42],.15,barkLight);
-  branch(group,[0,.5,-.02],[.2,.055,-.82],.15,trunkMaterial);
-  branch(group,[-.02,.42,.04],[-.32,.055,.78],.13,barkLight);
+  // One instanced draw call keeps the added buttress roots inexpensive.
+  addRootButtresses(group,trunkMaterial);
 
   branch(group,[-.04,1.92,0],[-.9,3.05,.12],.18,trunkMaterial);
   branch(group,[.02,2.0,0],[.84,3.0,-.16],.17,barkLight);
