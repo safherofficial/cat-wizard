@@ -38,6 +38,11 @@ jobs:
             assimp info "$model" 2>&1 | tee -a audit-output/new-character-audit.txt || true
             echo | tee -a audit-output/new-character-audit.txt
           done < <(find extracted -type f -iname '*.fbx' -print0)
+          echo "=== OBJ export for geometry preview ===" | tee -a audit-output/new-character-audit.txt
+          assimp export extracted/6-Final.fbx audit-output/6-Final.obj -f obj 2>&1 | tee -a audit-output/new-character-audit.txt
+          echo "=== Texture checksums ===" | tee -a audit-output/new-character-audit.txt
+          sha256sum extracted/Mesh_Base_Color.PNG new-character/textures/Mesh_Base_Color.png | tee -a audit-output/new-character-audit.txt
+          cp new-character/textures/Mesh_Base_Color.png audit-output/repository-Mesh_Base_Color.png
           echo "=== Repository textures ===" | tee -a audit-output/new-character-audit.txt
           find new-character/textures -type f -printf '%p | %s bytes\n' | tee -a audit-output/new-character-audit.txt
           cp extracted/6-Final.fbx preview/public/assets/6-Final.fbx
