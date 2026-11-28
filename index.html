@@ -15,9 +15,10 @@
 <section class="game-column">
   <div class="game-frame" id="game-shell">
     <canvas id="game-canvas" aria-label="Frog Wizard game canvas"></canvas>
-    <div class="game-topline"><div><span class="eyebrow">WHISPERING MEADOW</span><strong>THE ENCHANTED CLEARING</strong></div><span class="world-label">THE OLD OAK VALLEY · SECTOR 01</span></div>
+    <div class="game-topline"><div><span class="eyebrow">WHISPERING MEADOW</span><strong>THE ENCHANTED CLEARING</strong></div><span class="world-label" id="world-label">OPEN WORLD · 30 KM RADIUS · 1:1 SCALE</span></div>
     <div class="hud-left">
       <div class="hud-card"><span class="hud-label">OBJECTS SHATTERED</span><strong id="object-value">0 / 12</strong></div>
+      <div class="hud-card world-coordinate-card"><span class="hud-label">WORLD POSITION · METRES</span><strong id="world-position">X 0 m · Z 5 m</strong><small id="world-range">0.01 km / 30.00 km radius</small></div>
     </div>
     <div class="game-bottomline"><div class="status-indicator"><span></span><p id="game-status">The meadow is waiting for its Frog Wizard.</p></div><div class="cast-counter">CASTS <strong id="cast-count">00</strong></div></div>
     <div class="loading-screen" id="loading-screen" role="status" aria-live="polite">
@@ -28,7 +29,7 @@
       <button class="loading-retry" id="loading-retry" type="button" hidden>RETRY MODEL ↻</button>
     </div>
   </div>
-  <div class="game-footnote"><span>WEBGL RENDERED · THREE.JS</span><span>DESKTOP + TOUCH INPUT</span></div>
+  <div class="game-footnote"><span>WORLD RADIUS 30,000 M · 1 UNIT = 1 M</span><span>DESKTOP + TOUCH INPUT</span></div>
 </section>
 <aside class="side-panel">
   <section class="intro-block"><p class="eyebrow gold">THE FROG WIZARD</p><h1>Magic is in<br>the <em>gesture.</em></h1><p class="intro-copy">No spellbook. No shortcuts. Draw the glyph, let time slow down, and make the room regret getting in your way.</p></section>
