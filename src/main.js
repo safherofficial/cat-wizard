@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinnedModel } from 'three/addons/utils/SkeletonUtils.js';
-import { buildLighting as buildArtLighting, buildArena as buildArtArena, buildWizardCat, buildWisps as buildArtWisps, animateWorld } from './world-art.js';
+import { buildLighting as buildArtLighting, buildArena as buildArtArena, buildFrogWizardFallback, animateWorld } from './world-art.js';
 import { recognizeGesture, SPELLS } from './gesture.js';
 import './style.css';
 
 const W = 26, D = 15, clamp = (v,a,b) => Math.max(a,Math.min(b,v));
-const FROG_WIZARD_MODEL_URL = 'https://d2ol7oe51mr4n9.cloudfront.net/user_3KgyI3TC522YMA8UXOhj8mLE6dq/37363773-56ae-4734-9a97-d8639492c452.glb';
+const FROG_WIZARD_MODEL_URL = 'https://d2ol7oe51mr4n9.cloudfront.net/user_3KgyI3TC522YMA8UXOhj8mLE6dq/37363773-56ae-4734-9a97-d8639492c452.glb?v=frog-wizard-20261128';
 const rand = (a,b) => a + Math.random() * (b-a);
 const dist = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
 
@@ -39,7 +39,7 @@ function createGlowTexture(){
   return texture;
 }
 
-class CatWizard {
+class FrogWizardGame {
   constructor(canvas) {
     this.canvas = canvas;
     this.scene = new THREE.Scene();
@@ -65,7 +65,6 @@ class CatWizard {
     this.keys = new Set();
     this.props = [];
     this.obstacles = [];
-    this.wisps = [];
     this.effects = [];
     this.debris = [];
     this.stroke = [];
@@ -75,10 +74,7 @@ class CatWizard {
     this.moveOrigin = null;
     this.touchMove = new THREE.Vector2();
     this.playerMove = new THREE.Vector2();
-    this.playerHealth = 5;
-    this.playerInvul = 0;
-    this.respawn = 0;
-    this.wispsDefeated = 0;
+    this.propsDestroyed = 0;
     this.castCount = 0;
     this.lastSpell = 'No spell cast yet';
     this.worldTime = 0;
@@ -87,7 +83,6 @@ class CatWizard {
     this.buildLighting();
     this.buildArena();
     this.buildPlayer();
-    this.buildWisps();
     this.bindInput();
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(canvas.parentElement);
@@ -135,73 +130,86 @@ class CatWizard {
   }
 
   buildPlayer() {
-    // Keep the existing character as an immediate fallback while the optimized GLB loads.
-    this.player=buildWizardCat(this);
-    this.playerCollisionRadius=.62;
-    this.frogMixer=null;
-    this.frogActions=Object.create(null);
-    this.frogCurrentAction=null;
-    this.frogCurrentName='';
-    this.frogActionLock=0;
-    this.frogRoot=null;
-    this.frogModel=null;
-    const loader=new GLTFLoader();
-    loader.load(FROG_WIZARD_MODEL_URL,gltf=>{
-      // The hosted runtime asset contains only the optimized LOD1 scene (~63k triangles),
-      // avoiding the original high-detail mesh and cutting the download by roughly 67%.
-      const source=gltf.scenes?.find(scene=>scene.name?.includes('LOD1'))||gltf.scenes?.[1]||gltf.scene;
-      if(!source)throw new Error('The Frog Wizard GLB has no usable scene.');
+    // Always show a frog-shaped fallback while the fully rigged model loads.
+    // The old procedural cat is never constructed, even if the CDN is unavailable.
+    this.player = new THREE.Group();
+    this.player.name = 'FrogWizardPlayer';
+    this.player.position.set(0, 0, 5.2);
+    this.scene.add(this.player);
+    this.addShadow(this.player, .9, .42, .25);
+    this.playerCollisionRadius = .62;
+    this.characterRoot = buildFrogWizardFallback();
+    this.player.add(this.characterRoot);
+
+    this.frogMixer = null;
+    this.frogActions = Object.create(null);
+    this.frogCurrentAction = null;
+    this.frogCurrentName = '';
+    this.frogActionLock = 0;
+    this.frogRoot = null;
+    this.frogModel = null;
+
+    const loader = new GLTFLoader();
+    loader.load(FROG_WIZARD_MODEL_URL, gltf => {
+      // The optimized GLB contains the approved, skinned Frog Wizard model.
+      const source = gltf.scene || gltf.scenes?.[0];
+      if (!source) throw new Error('The Frog Wizard GLB has no usable scene.');
+
       // SkeletonUtils.clone keeps the SkinnedMesh bound to its cloned bone hierarchy.
-      const model=cloneSkinnedModel(source);
-      model.name='FrogWizard_LOD1_Runtime';
-      const originalBounds=new THREE.Box3().setFromObject(model);
-      const originalSize=originalBounds.getSize(new THREE.Vector3());
-      if(!Number.isFinite(originalSize.y)||originalSize.y<=0)throw new Error('The Frog Wizard model has invalid dimensions.');
-      const targetHeight=2.3;
-      model.scale.setScalar(targetHeight/originalSize.y);
+      const model = cloneSkinnedModel(source);
+      model.name = 'FrogWizard_LOD1_Runtime';
+      const originalBounds = new THREE.Box3().setFromObject(model);
+      const originalSize = originalBounds.getSize(new THREE.Vector3());
+      if (!Number.isFinite(originalSize.y) || originalSize.y <= 0) {
+        throw new Error('The Frog Wizard model has invalid dimensions.');
+      }
+
+      const targetHeight = 2.3;
+      model.scale.setScalar(targetHeight / originalSize.y);
       model.updateMatrixWorld(true);
-      const groundedBounds=new THREE.Box3().setFromObject(model);
-      model.position.y-=groundedBounds.min.y;
-      model.traverse(node=>{
-        if(!node.isMesh)return;
-        node.castShadow=true;
-        node.receiveShadow=true;
-        node.frustumCulled=true;
-        if(node.geometry&&!node.geometry.boundingSphere)node.geometry.computeBoundingSphere();
+      const groundedBounds = new THREE.Box3().setFromObject(model);
+      model.position.y -= groundedBounds.min.y;
+      model.traverse(node => {
+        if (!node.isMesh) return;
+        node.castShadow = true;
+        node.receiveShadow = true;
+        node.frustumCulled = true;
+        if (node.geometry && !node.geometry.boundingSphere) node.geometry.computeBoundingSphere();
       });
 
-      const root=new THREE.Group();
-      root.name='FrogWizardCharacterRoot';
+      const root = new THREE.Group();
+      root.name = 'FrogWizardCharacterRoot';
       root.add(model);
-      const playerShadow=this.player.children.find(child=>child.isMesh&&child.geometry?.type==='CircleGeometry');
-      if(playerShadow)playerShadow.scale.set(1.45,1.25,1);
+      const playerShadow = this.player.children.find(child => child.isMesh && child.geometry?.type === 'CircleGeometry');
+      if (playerShadow) playerShadow.scale.set(1.45, 1.25, 1);
       this.player.add(root);
-      const previous=this.catRoot;
-      if(previous){
+
+      const previous = this.characterRoot;
+      if (previous) {
         this.player.remove(previous);
         disposeObjectTree(previous);
       }
-      this.catRoot=root;
-      this.catRig=null;
-      this.tail=null;
-      this.frogRoot=root;
-      this.frogModel=model;
-      const clips=gltf.animations||[];
-      this.frogMixer=clips.length?new THREE.AnimationMixer(model):null;
-      this.frogActions=Object.create(null);
-      this.frogCurrentAction=null;
-      this.frogCurrentName='';
-      this.frogActionLock=0;
-      if(this.frogMixer){
-        for(const clip of clips)this.frogActions[clip.name]=this.frogMixer.clipAction(clip);
-        const idle=clips.find(clip=>/idle|stand/i.test(clip.name))||clips[0];
-        if(idle)this.playFrogAnimation(idle.name,{fade:0});
+      this.characterRoot = root;
+      this.frogRoot = root;
+      this.frogModel = model;
+
+      const clips = gltf.animations || [];
+      this.frogMixer = clips.length ? new THREE.AnimationMixer(model) : null;
+      this.frogActions = Object.create(null);
+      this.frogCurrentAction = null;
+      this.frogCurrentName = '';
+      this.frogActionLock = 0;
+      if (this.frogMixer) {
+        for (const clip of clips) this.frogActions[clip.name] = this.frogMixer.clipAction(clip);
+        const idle = clips.find(clip => /idle|stand/i.test(clip.name)) || clips[0];
+        if (idle) this.playFrogAnimation(idle.name, { fade: 0 });
       }
-      this.status(gltf.animations?.length?'Frog Wizard ready · animations loaded':'Frog Wizard ready · procedural idle and movement');
+
+      this.status(clips.length ? 'Frog Wizard ready · animations loaded' : 'Frog Wizard ready · procedural movement');
       this.updateHud();
-    },undefined,error=>{
-      console.error('Frog Wizard GLB could not be loaded; keeping the fallback character.',error);
-      this.status('Frog Wizard asset unavailable · fallback character active');
+    }, undefined, error => {
+      console.error('Frog Wizard GLB could not be loaded; keeping the green Frog Wizard fallback.', error);
+      this.status('Frog Wizard model unavailable · green fallback active');
     });
   }
 
@@ -229,8 +237,6 @@ class CatWizard {
     this.frogActionLock=once?action.getClip().duration:0;
     return true;
   }
-
-  buildWisps() { this.wisps=buildArtWisps(this); }
 
   bindInput() {
     window.addEventListener('keydown',e=>{const k=e.key.toLowerCase();if(['arrowup','arrowdown','arrowleft','arrowright',' '].includes(k))e.preventDefault();this.keys.add(k);});
@@ -309,7 +315,6 @@ class CatWizard {
       this.castFrost(target);
     }else if(spell==='Gravity'){
       const center=new THREE.Vector2(target.x,target.z);
-      this.wisps.forEach(w=>{if(!w.defeated&&dist(w.group.position,{x:target.x,z:target.z})<=5.8){this.hitWisp(w,'Gravity',.8,center);this.pullWisp(w,center,1.6);}});
       const ring=this.ring(target,'#b995ff');
       const echo=this.ring(target,'#e4d7ff');echo.position.y=.24;
       this.effects.push({kind:'ring',object:echo,age:0,duration:1.15,scale:4.7});
@@ -355,13 +360,11 @@ class CatWizard {
     const ring=this.ring(target,color);this.effects.push({kind:'ring',object:ring,age:0,duration:.58,scale:radius*1.28});
     this.burst(new THREE.Vector3(target.x,.35,target.z),color,spell==='Chaos'?46:34,radius*1.5);
     this.props.forEach(p=>{if(!p.destroyed&&dist(p.group.position,{x:target.x,z:target.z})<=radius){this.hitProp(p,spell,target,damage,impulse);if(freeze)this.freezeProp(p,freeze);}});
-    this.wisps.forEach(w=>{if(!w.defeated&&dist(w.group.position,{x:target.x,z:target.z})<=radius+.35){this.hitWisp(w,spell,({Fireball:1.75,Thunderbolt:2.5,Frost:.7,Gravity:.8,Chaos:3.25})[spell]||1);if(freeze)w.freeze=freeze;if(impulse)this.pushWisp(w,target,impulse*.15);}});
   }
   damageLine(a,b){
     const ab=new THREE.Vector2(b.x-a.x,b.z-a.z);
     const dTo=p=>{const ap=new THREE.Vector2(p.x-a.x,p.z-a.z),t=clamp(ap.dot(ab)/Math.max(ab.lengthSq(),1e-4),0,1);return new THREE.Vector2(p.x,p.z).distanceTo(new THREE.Vector2(a.x,a.z).addScaledVector(ab,t));};
     this.props.forEach(p=>{if(!p.destroyed&&dTo(p.group.position)<.95)this.hitProp(p,'Thunderbolt',a,1.1,7);});
-    this.wisps.forEach(w=>{if(!w.defeated&&dTo(w.group.position)<1.05)this.hitWisp(w,'Thunderbolt',2.5);});
   }
   hitProp(p,spell,center,damage,impulse){
     const dir=new THREE.Vector2(p.group.position.x-center.x,p.group.position.z-center.z);if(dir.lengthSq()<.001)dir.set(rand(-1,1),rand(-1,1));dir.normalize();
@@ -370,18 +373,12 @@ class CatWizard {
   }
   freezeProp(p,t){p.frozen=t;p.mat.color.set('#83d8ff');p.mat.emissive=new THREE.Color('#245d82');p.mat.emissiveIntensity=.45;}
   shatter(p,dir){
-    p.destroyed=true;const pos=p.group.position.clone(),color=p.mat.color.clone();this.scene.remove(p.group);
+    p.destroyed=true;this.propsDestroyed+=1;const pos=p.group.position.clone(),color=p.mat.color.clone();this.scene.remove(p.group);
     for(let i=0;i<8;i++){const size=rand(.08,.2),o=new THREE.Mesh(new THREE.BoxGeometry(size,size,size),new THREE.MeshStandardMaterial({color}));o.position.set(pos.x+rand(-.28,.28),rand(.25,.9),pos.z+rand(-.28,.28));o.rotation.set(rand(0,Math.PI),rand(0,Math.PI),rand(0,Math.PI));this.scene.add(o);this.debris.push({object:o,v:new THREE.Vector3(dir.x*rand(1.5,3.8)+rand(-1,1),rand(1,3),dir.y*rand(1.5,3.8)+rand(-1,1)),age:0,duration:1.5});}
     this.burst(new THREE.Vector3(pos.x,.4,pos.z),'#d0a47b',8,1.2);
-  }
-  hitWisp(w,spell,damage,center=null){
-    if(w.defeated)return;w.health-=damage;w.flash=.16;this.burst(new THREE.Vector3(w.group.position.x,1,w.group.position.z),w.color,6,.8);
-    if(spell==='Frost')w.freeze=1.4;if(spell==='Gravity')this.pullWisp(w,center||new THREE.Vector2(this.player.position.x,this.player.position.z),1.3);
-    if(w.health<=0){w.defeated=true;this.wispsDefeated++;const p=w.group.position.clone();this.scene.remove(w.group);this.burst(new THREE.Vector3(p.x,.9,p.z),w.color,28,2.8);this.status('A cursed wisp has been dispersed');}
     this.updateHud();
+    this.status(this.propsDestroyed>=this.props.length?'The clearing is yours. Every object is shattered.':'Object shattered · '+this.propsDestroyed+'/'+this.props.length);
   }
-  pullWisp(w,target,force){const d=new THREE.Vector2(target.x-w.group.position.x,target.y===undefined?target.z:target.y-w.group.position.z);if(d.lengthSq()>.001)w.velocity.addScaledVector(d.normalize(),force);}
-  pushWisp(w,center,force){const d=new THREE.Vector2(w.group.position.x-center.x,w.group.position.z-center.z);if(d.lengthSq()>.001)w.velocity.addScaledVector(d.normalize(),force);}
   burst(p,color,count,spread){
     for(let i=0;i<count;i++){
       const size=rand(.035,.095),geometry=i%4===0?new THREE.OctahedronGeometry(size*1.25,0):new THREE.SphereGeometry(size,7,6);
@@ -406,14 +403,16 @@ class CatWizard {
   }
 
   status(text){const e=document.getElementById('game-status');if(e)e.textContent=text;}
-  updateHud(){
-    const h=document.getElementById('health-value'),bar=document.getElementById('health-fill'),w=document.getElementById('wisp-value'),last=document.getElementById('last-spell'),count=document.getElementById('cast-count');
-    if(h)h.textContent=this.playerHealth+' / 5';if(bar)bar.style.width=(this.playerHealth/5*100)+'%';if(w)w.textContent=this.wispsDefeated+' / 3';if(last)last.textContent=this.lastSpell;if(count)count.textContent=String(this.castCount).padStart(2,'0');
+  updateHud() {
+    const objects = document.getElementById('object-value');
+    const last = document.getElementById('last-spell');
+    const count = document.getElementById('cast-count');
+    if (objects) objects.textContent = this.propsDestroyed + ' / ' + this.props.length;
+    if (last) last.textContent = this.lastSpell;
+    if (count) count.textContent = String(this.castCount).padStart(2, '0');
   }
-  updatePlayer(dt,realDt){
-    this.playerInvul=Math.max(0,this.playerInvul-realDt);
+  updatePlayer(dt){
     if(this.frogActionLock>0)this.frogActionLock=Math.max(0,this.frogActionLock-dt);
-    if(this.respawn>0){this.respawn=Math.max(0,this.respawn-realDt);this.player.visible=Math.floor(this.respawn*20)%2===0;if(this.respawn===0){this.player.position.set(0,0,-3.4);this.playerHealth=5;this.playerMove.set(0,0);this.player.visible=true;this.updateHud();}return;}
     const m=new THREE.Vector2();if(this.keys.has('a')||this.keys.has('arrowleft'))m.x--;if(this.keys.has('d')||this.keys.has('arrowright'))m.x++;if(this.keys.has('w')||this.keys.has('arrowup'))m.y--;if(this.keys.has('s')||this.keys.has('arrowdown'))m.y++;m.add(this.touchMove);if(m.lengthSq()>1)m.normalize();
     const targetSpeed=this.keys.has('shift')?7:5.2;
     this.playerMove.lerp(m.multiplyScalar(targetSpeed),1-Math.exp(-dt*12));
@@ -433,43 +432,24 @@ class CatWizard {
     }
     this.player.position.x=clamp(this.player.position.x,-16.7,16.7);
     this.player.position.z=clamp(this.player.position.z,-12.2,12.2);
-    if(this.catRoot){
-      const moving=this.playerMove.length()>.24;
-      if(moving)this.catRoot.rotation.y=Math.atan2(this.playerMove.x,this.playerMove.y);
-      if(this.frogMixer){
-        if(this.frogActionLock<=0){
-          const desired=moving?(this.keys.has('shift')?'Run':'Walk'):'Idle';
+    if (this.characterRoot) {
+      const moving = this.playerMove.length() > .24;
+      if (moving) this.characterRoot.rotation.y = Math.atan2(this.playerMove.x, this.playerMove.y);
+      if (this.frogMixer) {
+        if (this.frogActionLock <= 0) {
+          const desired = moving ? (this.keys.has('shift') ? 'Run' : 'Walk') : 'Idle';
           this.playFrogAnimation(desired);
         }
-      }else{
-        this.catRoot.position.y=.055+Math.sin(this.worldTime*(moving?12:4.2))*(moving?.045:.012);
-        this.catRoot.rotation.z=Math.sin(this.worldTime*(moving?12:2.5))*(moving?.022:.008);
-        if(this.tail){this.tail.rotation.y=Math.sin(this.worldTime*2.6)*.28;this.tail.rotation.x=Math.cos(this.worldTime*2.1)*.12;}
+      } else {
+        this.characterRoot.position.y = .045 + Math.sin(this.worldTime * (moving ? 12 : 4.2)) * (moving ? .045 : .012);
+        this.characterRoot.rotation.z = Math.sin(this.worldTime * (moving ? 12 : 2.5)) * (moving ? .022 : .008);
       }
     }
-  }
-  hurtPlayer(w){
-    if(this.playerInvul>0||this.respawn>0)return;this.playerHealth=Math.max(0,this.playerHealth-1);this.playerInvul=1.15;
-    this.playFrogAnimation('Hit',{once:true,fade:.05});
-    const d=new THREE.Vector2(this.player.position.x-w.group.position.x,this.player.position.z-w.group.position.z);if(d.lengthSq()>.001)this.playerMove.addScaledVector(d.normalize(),4.4);
-    this.burst(new THREE.Vector3(this.player.position.x,1.1,this.player.position.z),'#ffb0a0',16,1.15);
-    this.status('Ouch. Frog Wizard has been cursed.');this.updateHud();if(this.playerHealth===0){this.respawn=1.15;this.status('Frog Wizard is returning to the chamber…');}
   }
   updateProps(dt){
     this.props.forEach(p=>{if(p.destroyed)return;if(p.frozen>0){p.frozen=Math.max(0,p.frozen-dt);if(!p.frozen){p.mat.color.set(({crate:'#956342',barrel:'#70452f',vase:'#a66f70',stone:'#686b7a'})[p.type]);p.mat.emissiveIntensity=0;}return;}
       p.group.position.x+=p.velocity.x*dt;p.group.position.z+=p.velocity.y*dt;p.group.rotation.y+=p.spin*dt;p.velocity.multiplyScalar(Math.exp(-dt*1.55));p.spin*=Math.exp(-dt*1.6);
       if(Math.abs(p.group.position.x)>12.2){p.group.position.x=clamp(p.group.position.x,-12.2,12.2);p.velocity.x*=-.42;}if(Math.abs(p.group.position.z)>6.7){p.group.position.z=clamp(p.group.position.z,-6.7,6.7);p.velocity.y*=-.42;}
-    });
-  }
-  updateWisps(dt){
-    this.wisps.forEach(w=>{if(w.defeated)return;if(w.flash>0){w.flash=Math.max(0,w.flash-dt);w.body.material.emissiveIntensity=w.flash?2.2:.85;}
-      if(w.freeze>0){w.freeze=Math.max(0,w.freeze-dt);return;}
-      const dx=this.player.position.x-w.group.position.x,dz=this.player.position.z-w.group.position.z,d=Math.hypot(dx,dz);let tx,tz;
-      if(d<13&&this.respawn===0){tx=this.player.position.x;tz=this.player.position.z;}else{const a=this.worldTime*.7+w.phase;tx=w.home.x+Math.cos(a)*1.05;tz=w.home.y+Math.sin(a*1.25)*.68;}
-      const dir=new THREE.Vector2(tx-w.group.position.x,tz-w.group.position.z);if(dir.lengthSq()>.05){dir.normalize();w.group.position.x+=dir.x*1.55*dt;w.group.position.z+=dir.y*1.55*dt;}
-      w.velocity.multiplyScalar(Math.exp(-dt*2));w.group.position.x+=w.velocity.x*dt;w.group.position.z+=w.velocity.y*dt;
-      w.group.position.y=.08+Math.sin(this.worldTime*3.1+w.phase)*.16;w.group.rotation.y+=dt*(.45+Math.sin(this.worldTime+w.phase)*.12);w.aura.scale.setScalar(1+Math.sin(this.worldTime*3+w.phase)*.1);w.halo.rotation.z+=dt*.7;w.light.intensity=2.7+Math.sin(this.worldTime*4+w.phase)*.7;
-      if(w.cooldown>0)w.cooldown-=dt;if(d<1.05&&w.cooldown<=0){this.hurtPlayer(w);w.cooldown=1;}
     });
   }
   updateEffects(dt){
@@ -484,7 +464,6 @@ class CatWizard {
       if(e.kind==='ring'){e.object.scale.setScalar(.6+t*e.scale);e.object.material.opacity=1-t;}
       if(e.kind==='gravity'){e.object.scale.setScalar(.8+t*4.2);e.object.rotation.y+=dt*2.7;e.object.material.opacity=.95-t*.5;
         this.props.forEach(p=>{if(p.destroyed||p.frozen>0)return;const d=new THREE.Vector2(e.center.x-p.group.position.x,e.center.y-p.group.position.z),r=Math.max(.45,d.length());if(r<5.4&&r>.001)p.velocity.addScaledVector(d.normalize(),dt*4.8/r);});
-        this.wisps.forEach(w=>{if(w.defeated)return;const d=new THREE.Vector2(e.center.x-w.group.position.x,e.center.y-w.group.position.z);if(d.length()<5.8&&d.length()>.001)w.velocity.addScaledVector(d.normalize(),dt*4);});
       }
       if(e.kind==='line')e.object.material.opacity=1-t;
       if(t>=1){this.scene.remove(e.object);this.disposeEffectObject(e.object);this.effects.splice(i,1);}
@@ -502,7 +481,7 @@ class CatWizard {
 
   frame(){
     // Preserve elapsed time on low-refresh devices while keeping simulation
-    // steps small enough for stable movement, impacts, and enemy contact.
+    // steps small enough for stable movement, impacts, and movement and impacts.
     this.clock.update();
     const frameDelta=Math.min(this.clock.getDelta(),.25);
     const stepCount=Math.max(1,Math.ceil(frameDelta/.05));
@@ -516,12 +495,10 @@ class CatWizard {
       }
       const dt=realStep*this.timeScale;
       this.worldTime+=dt;
-      this.updatePlayer(dt,realStep);
+      this.updatePlayer(dt);
       this.updateProps(dt);
-      this.updateWisps(dt);
       this.updateEffects(dt);
     }
-    if(this.playerInvul>0&&this.respawn===0)this.player.visible=Math.floor((1.15-this.playerInvul)*18)%2===0;else if(!this.respawn)this.player.visible=true;
     this.updateCamera(frameDelta);
     this.renderer.render(this.scene,this.camera);
   }
@@ -536,12 +513,18 @@ class CatWizard {
 }
 
 function boot(){
-  const game=new CatWizard(document.getElementById('game-canvas'));
+  const game=new FrogWizardGame(document.getElementById('game-canvas'));
   if(new URLSearchParams(location.search).get('debug')==='1'){
-    window.__CAT_WIZARD_DEBUG__=()=>({
-      player:{x:game.player.position.x,z:game.player.position.z,health:game.playerHealth,invulnerability:game.playerInvul,respawn:game.respawn,moveX:game.playerMove.x,moveZ:game.playerMove.y,animation:game.frogCurrentName},
-      wisps:game.wisps.map(w=>({x:w.group.position.x,z:w.group.position.z,health:w.health,freeze:w.freeze,cooldown:w.cooldown,defeated:w.defeated,distance:Math.hypot(game.player.position.x-w.group.position.x,game.player.position.z-w.group.position.z)})),
-      world:{time:game.worldTime,timeScale:game.timeScale,casts:game.castCount,defeated:game.wispsDefeated}
+    window.__CAT_WIZARD_DEBUG__ = () => ({
+      player: {
+        x: game.player.position.x,
+        z: game.player.position.z,
+        animation: game.frogCurrentName,
+        character: game.characterRoot?.name || null,
+        model: game.frogModel?.name || 'FrogWizardFallback'
+      },
+      props: { destroyed: game.propsDestroyed, total: game.props.length },
+      world: { time: game.worldTime, timeScale: game.timeScale, casts: game.castCount }
     });
   }
   window.addEventListener('beforeunload',()=>game.dispose(),{once:true});
@@ -549,3 +532,4 @@ function boot(){
   setTimeout(()=>document.getElementById('loading-screen').classList.add('loaded'),500);
 }
 boot();
+
