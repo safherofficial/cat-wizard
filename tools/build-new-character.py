@@ -215,7 +215,6 @@ def add_action_track(obj, action, name, end_frame):
     strip.action_frame_start = 1
     strip.action_frame_end = end_frame
     strip.frame_start = 1
-    strip.frame_end = end_frame
     strip.blend_type = "REPLACE"
     strip.extrapolation = "NOTHING"
     animation_data.action = None
@@ -404,13 +403,19 @@ def main():
         raise FileNotFoundError(texture_path)
 
     reset_scene()
-    bpy.ops.import_scene.fbx(
-        filepath=fbx_path,
-        use_anim=False,
-        use_custom_normals=True,
-        use_image_search=False,
-        automatic_bone_orientation=False,
-    )
+    importer_properties = bpy.ops.import_scene.fbx.get_rna_type().properties
+    importer_allowed = {prop.identifier for prop in importer_properties}
+    importer_options = {
+        "filepath": fbx_path,
+        "use_anim": False,
+        "use_custom_normals": True,
+        "use_image_search": False,
+        "automatic_bone_orientation": False,
+    }
+    bpy.ops.import_scene.fbx(**{
+        key: value for key, value in importer_options.items()
+        if key in importer_allowed
+    })
 
     imported_objects = list(bpy.context.scene.objects)
     meshes = [obj for obj in imported_objects if obj.type == "MESH"]
