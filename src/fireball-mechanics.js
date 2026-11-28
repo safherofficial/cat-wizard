@@ -98,9 +98,12 @@ export function advanceFireBurnState(burn, dt) {
     }
   }
 
+  const expired = burn.remaining <= 1e-8;
+  if (expired) burn.remaining = 0;
+
   return {
-    shouldTick,
+    shouldTick: shouldTick && !expired,
     shouldSpread,
-    expired: burn.remaining <= 0
+    expired
   };
 }
