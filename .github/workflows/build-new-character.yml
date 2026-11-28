@@ -27,8 +27,9 @@ jobs:
       - name: Install Blender and archive utilities
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq blender unzip
+          sudo apt-get install -y -qq blender unzip python3-numpy
           blender --version | head -n 2
+          python3 -c 'import numpy; print("System NumPy", numpy.__version__)'
 
       - name: Extract supplied character package
         run: |
@@ -42,6 +43,7 @@ jobs:
       - name: Convert FBX to animated GLB
         run: |
           set -euo pipefail
+          export PYTHONPATH="/usr/lib/python3/dist-packages:${PYTHONPATH:-}"
           blender --background --threads 2 --python tools/build-new-character.py -- \
             --fbx build/new-character/6-Final.fbx \
             --texture build/new-character/Mesh_Base_Color.PNG \
