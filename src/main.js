@@ -186,6 +186,7 @@ class FrogWizardGame {
       this.modelLoadInFlight = false;
       this.loadingCompletionPending = false;
       this.modelLoadState = 'failed';
+      loadingScreen?.classList.add('error');
       console.error('Frog Wizard GLB could not be loaded or prepared.', error);
       if (loadingTitle) loadingTitle.textContent = 'The Frog Wizard has not arrived';
       if (loadingCaption) loadingCaption.textContent = 'Character download failed · check your connection and retry';
