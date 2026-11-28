@@ -1,16 +1,33 @@
-import { resamplePath } from './gesture.js';
-
-// A gesture's spatial center is its aim point. Resampling first prevents
-// slow hand movement over one segment from biasing the target toward it.
+// Find the center of the drawn path using segment-length weighting.
+// This keeps the aim point stable when pointer event spacing varies.
 export function gestureAimScreenPoint(points) {
-  const sampled = resamplePath(points, 64);
-  if (sampled.length !== 64 || sampled.some(point =>
-    !Number.isFinite(point.x) || !Number.isFinite(point.y)
+  if (!Array.isArray(points) || points.length === 0) return null;
+  if (points.some(point =>
+    !point || !Number.isFinite(point.x) || !Number.isFinite(point.y)
   )) return null;
+  if (points.length === 1) return { x: points[0].x, y: points[0].y };
 
-  const center = sampled.reduce(
-    (sum, point) => ({ x: sum.x + point.x / sampled.length, y: sum.y + point.y / sampled.length }),
-    { x: 0, y: 0 }
-  );
-  return center;
+  let totalLength = 0;
+  let weightedX = 0;
+  let weightedY = 0;
+
+  for (let index = 1; index < points.length; index++) {
+    const start = points[index - 1];
+    const end = points[index];
+    const length = Math.hypot(end.x - start.x, end.y - start.y);
+    if (length <= 1e-9) continue;
+
+    weightedX += (start.x + end.x) * .5 * length;
+    weightedY += (start.y + end.y) * .5 * length;
+    totalLength += length;
+  }
+
+  if (totalLength <= 1e-9) {
+    return { x: points[0].x, y: points[0].y };
+  }
+
+  return {
+    x: weightedX / totalLength,
+    y: weightedY / totalLength
+  };
 }
