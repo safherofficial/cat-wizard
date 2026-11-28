@@ -1,0 +1,83 @@
+name: Build replacement wizard character
+
+on:
+  push:
+    branches:
+      - feat/replace-main-character
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: new-character-build
+  cancel-in-progress: false
+
+jobs:
+  convert-and-validate:
+    if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[skip ci]')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout feature branch
+        uses: actions/checkout@v4
+        with:
+          ref: feat/replace-main-character
+          fetch-depth: 0
+
+      - name: Install Blender and archive utilities
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq blender unzip
+          blender --version | head -n 2
+
+      - name: Extract supplied character package
+        run: |
+          set -euo pipefail
+          mkdir -p build/new-character build/previews public/assets
+          unzip -t new-character/6-Final.zip | tail -n 2
+          unzip -q new-character/6-Final.zip -d build/new-character
+          test -s build/new-character/6-Final.fbx
+          test -s build/new-character/Mesh_Base_Color.PNG
+
+      - name: Convert FBX to animated GLB
+        run: |
+          set -euo pipefail
+          blender --background --threads 2 --python tools/build-new-character.py -- \
+            --fbx build/new-character/6-Final.fbx \
+            --texture build/new-character/Mesh_Base_Color.PNG \
+            --output public/assets/new-character.glb \
+            --report build/new-character-audit.json \
+            --preview-dir build/previews
+          test -s public/assets/new-character.glb
+          cat build/new-character-audit.json
+
+      - name: Run existing game tests and production build
+        run: |
+          npm install --no-audit --no-fund
+          npm test
+          npm run build
+          test -s dist/assets/new-character.glb
+
+      - name: Commit generated runtime model to feature branch
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/assets/new-character.glb
+          if git diff --cached --quiet; then
+            echo "Generated GLB is already up to date."
+          else
+            git commit -m "build: add optimized animated wizard GLB [skip ci]"
+            git push origin HEAD:feat/replace-main-character
+          fi
+
+      - name: Upload conversion audit and visual previews
+        uses: actions/upload-artifact@v4
+        with:
+          name: new-character-conversion-audit
+          path: |
+            build/new-character-audit.json
+            build/previews/
+            public/assets/new-character.glb
+          if-no-files-found: error
+          retention-days: 7
