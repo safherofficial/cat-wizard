@@ -90,16 +90,16 @@ export function advanceFireBurnState(burn, dt) {
     shouldTick = true;
   }
 
-  if (canSpreadFire(burn.chainDepth, burn.hasSpread)) {
+  const expired = burn.remaining <= 1e-8;
+  if (expired) burn.remaining = 0;
+
+  if (!expired && canSpreadFire(burn.chainDepth, burn.hasSpread)) {
     burn.spread -= dt;
     if (burn.spread <= 0) {
       burn.hasSpread = true;
       shouldSpread = true;
     }
   }
-
-  const expired = burn.remaining <= 1e-8;
-  if (expired) burn.remaining = 0;
 
   return {
     shouldTick: shouldTick && !expired,
