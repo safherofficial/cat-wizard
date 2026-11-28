@@ -4,6 +4,7 @@ import { clone as cloneSkinnedModel } from 'three/addons/utils/SkeletonUtils.js'
 import { buildLighting as buildArtLighting, buildArena as buildArtArena, buildFrogWizardFallback, animateWorld } from './world-art.js';
 import { recognizeGesture, SPELLS } from './gesture.js';
 import { gestureTerminationForEvent } from './gesture-session.js';
+import { gestureAimScreenPoint } from './spell-targeting.js';
 import { cameraRelativeMovement } from './camera-controls.js';
 import { WorldStreamer, WORLD_RADIUS_METERS } from './world-stream.js';
 import './style.css';
@@ -96,6 +97,7 @@ class FrogWizardGame {
     this.buildLighting();
     this.buildArena();
     this.worldStreamer = new WorldStreamer(this.scene);
+    this.buildAimPreview();
     this.buildPlayer();
     this.worldStreamer.update(this.player.position.x,this.player.position.z);
     this.player.position.y=this.worldStreamer.getHeightAt(this.player.position.x,this.player.position.z)+.09;
@@ -111,6 +113,74 @@ class FrogWizardGame {
   buildLighting() { buildArtLighting(this); }
 
   buildArena() { buildArtArena(this); }
+
+  buildAimPreview() {
+    this.aimPreview = new THREE.Group();
+    this.aimPreview.name = 'SpellAimPreview';
+
+    const outer = new THREE.Mesh(
+      new THREE.TorusGeometry(.68, .035, 8, 48),
+      new THREE.MeshBasicMaterial({
+        color: '#bdf4ff',
+        transparent: true,
+        opacity: .9,
+        depthWrite: false,
+        toneMapped: false
+      })
+    );
+    outer.rotation.x = Math.PI / 2;
+
+    const inner = new THREE.Mesh(
+      new THREE.TorusGeometry(.31, .022, 6, 40),
+      new THREE.MeshBasicMaterial({
+        color: '#78dcff',
+        transparent: true,
+        opacity: .95,
+        depthWrite: false,
+        toneMapped: false
+      })
+    );
+    inner.rotation.x = Math.PI / 2;
+
+    const center = new THREE.Mesh(
+      new THREE.SphereGeometry(.065, 12, 8),
+      new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false })
+    );
+    center.position.y = .075;
+
+    const groundGlow = new THREE.Mesh(
+      new THREE.CircleGeometry(.82, 40),
+      new THREE.MeshBasicMaterial({
+        color: '#72dfff',
+        transparent: true,
+        opacity: .1,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        toneMapped: false
+      })
+    );
+    groundGlow.rotation.x = -Math.PI / 2;
+    groundGlow.position.y = .012;
+
+    this.aimPreview.add(groundGlow, outer, inner, center);
+    this.aimPreview.visible = false;
+    this.scene.add(this.aimPreview);
+  }
+
+  updateAimPreview(stroke = this.stroke) {
+    if (!this.aimPreview) return;
+    const screenPoint = gestureAimScreenPoint(stroke);
+    if (!screenPoint) {
+      this.aimPreview.visible = false;
+      return;
+    }
+
+    const target = this.screenToWorld(screenPoint);
+    const pulse = 1 + Math.sin(this.worldTime * 5.5) * .035;
+    this.aimPreview.position.set(target.x, target.y + .025, target.z);
+    this.aimPreview.scale.setScalar(pulse);
+    this.aimPreview.visible = true;
+  }
 
   addPillar(x,z) {
     const group=new THREE.Group();group.position.set(x,0,z);this.scene.add(group);
@@ -395,7 +465,7 @@ class FrogWizardGame {
         this.timeScale = .15;
         this.restore = null;
         this.drawStroke();
-        this.status('Time slowed · draw your glyph');
+        this.status('Time slowed · draw your glyph around the target');
         this.canvas.setPointerCapture(e.pointerId);
         e.preventDefault();
       }
@@ -464,27 +534,64 @@ class FrogWizardGame {
   }
 
   screenToWorld(p) {
-    const r=this.canvas.getBoundingClientRect(),ndc=new THREE.Vector2(((p.x-r.left)/r.width)*2-1,-(((p.y-r.top)/r.height)*2-1));
-    this.raycaster.setFromCamera(ndc,this.camera);
-    // Keep spell drawing lightweight: project onto a horizontal plane just
-    // below the player, then sample the deterministic world heightfield.
-    // Avoid triangle-raycasting every streamed chunk for every stroke point.
-    const playerY=this.player?.position.y||0;
-    const aimPlane=new THREE.Plane(new THREE.Vector3(0,1,0),-(playerY-.05));
-    const hit=new THREE.Vector3();
-    if(!this.raycaster.ray.intersectPlane(aimPlane,hit)){
-      return new THREE.Vector3(this.player.position.x,playerY+.12,this.player.position.z);
+    const r = this.canvas.getBoundingClientRect();
+    const ndc = new THREE.Vector2(
+      ((p.x - r.left) / r.width) * 2 - 1,
+      -(((p.y - r.top) / r.height) * 2 - 1)
+    );
+    this.raycaster.setFromCamera(ndc, this.camera);
+
+    // Intersect the camera ray with the terrain's estimated height, then
+    // refine the height a few times. This stays allocation-light and avoids
+    // raycasting every streamed terrain triangle while aiming on slopes.
+    const playerY = this.player?.position.y || 0;
+    let terrainY = playerY - .05;
+    const hit = new THREE.Vector3();
+
+    for (let iteration = 0; iteration < 3; iteration++) {
+      this.groundPlane.constant = -terrainY;
+      if (!this.raycaster.ray.intersectPlane(this.groundPlane, hit)) {
+        return new THREE.Vector3(
+          this.player.position.x,
+          playerY + .12,
+          this.player.position.z
+        );
+      }
+      const sampledHeight = this.worldStreamer.getHeightAt(hit.x, hit.z);
+      if (!Number.isFinite(sampledHeight)) {
+        return new THREE.Vector3(
+          this.player.position.x,
+          playerY + .12,
+          this.player.position.z
+        );
+      }
+      terrainY = sampledHeight;
     }
-    hit.y=this.worldStreamer.getHeightAt(hit.x,hit.z)+.12;
+
+    hit.y = this.worldStreamer.getHeightAt(hit.x, hit.z) + .12;
     return hit;
   }
 
   drawStroke() {
-    if(this.strokeLine){this.scene.remove(this.strokeLine);this.strokeLine.geometry.dispose();this.strokeLine.material.dispose();}
-    if(this.stroke.length<2)return;
-    const g=new THREE.BufferGeometry().setFromPoints(this.stroke.map(p=>this.screenToWorld(p)));
-    this.strokeLine=new THREE.Line(g,new THREE.LineBasicMaterial({color:'#bcefff',transparent:true,opacity:.95}));
-    this.strokeLine.frustumCulled=false;this.scene.add(this.strokeLine);
+    if (this.strokeLine) {
+      this.scene.remove(this.strokeLine);
+      this.strokeLine.geometry.dispose();
+      this.strokeLine.material.dispose();
+      this.strokeLine = null;
+    }
+
+    this.updateAimPreview();
+    if (this.stroke.length < 2) return;
+
+    const geometry = new THREE.BufferGeometry().setFromPoints(
+      this.stroke.map(point => this.screenToWorld(point))
+    );
+    this.strokeLine = new THREE.Line(
+      geometry,
+      new THREE.LineBasicMaterial({ color: '#bcefff', transparent: true, opacity: .95 })
+    );
+    this.strokeLine.frustumCulled = false;
+    this.scene.add(this.strokeLine);
   }
 
   clearGestureStroke() {
@@ -495,6 +602,7 @@ class FrogWizardGame {
       this.strokeLine = null;
     }
     this.stroke = [];
+    if (this.aimPreview) this.aimPreview.visible = false;
   }
 
   completeGesture() {
@@ -503,8 +611,9 @@ class FrogWizardGame {
 
     const stroke = this.stroke;
     const result = recognizeGesture(stroke);
-    const target = stroke.length
-      ? this.screenToWorld(stroke.at(-1))
+    const aimPoint = gestureAimScreenPoint(stroke);
+    const target = aimPoint
+      ? this.screenToWorld(aimPoint)
       : this.player.position.clone();
 
     if (result) {
@@ -544,30 +653,31 @@ class FrogWizardGame {
       const glow=new THREE.Sprite(new THREE.SpriteMaterial({map:this.glowTexture,color:'#ff8a42',transparent:true,opacity:.95,blending:THREE.AdditiveBlending,depthWrite:false,toneMapped:false}));
       glow.scale.set(1.5,1.5,1);orb.add(shell,core,glow);orb.add(new THREE.PointLight('#ff783e',6,4));
       this.scene.add(orb);
-      this.effects.push({kind:'fire',object:orb,start:new THREE.Vector3(this.player.position.x,.95,this.player.position.z),target:new THREE.Vector3(target.x,.95,target.z),age:0,duration:.46,lastTrail:-1});
+      this.effects.push({kind:'fire',object:orb,start:new THREE.Vector3(this.player.position.x,this.player.position.y+.95,this.player.position.z),target:new THREE.Vector3(target.x,target.y+.55,target.z),impactTarget:target.clone(),age:0,duration:.46,lastTrail:-1});
     }else if(spell==='Thunderbolt'){
-      const a=new THREE.Vector3(this.player.position.x,.8,this.player.position.z),b=new THREE.Vector3(target.x,1.1,target.z);
+      const a=new THREE.Vector3(this.player.position.x,this.player.position.y+.8,this.player.position.z),b=new THREE.Vector3(target.x,target.y+.55,target.z);
       this.addLightning(a,b);
-      this.damageLine(a,b);this.burst(new THREE.Vector3(target.x,.65,target.z),'#ffe18a',28,2.4);
+      this.damageLine(a,b);this.burst(new THREE.Vector3(target.x,target.y+.35,target.z),'#ffe18a',28,2.4);
     }else if(spell==='Frost'){
       this.castFrost(target);
     }else if(spell==='Gravity'){
       const center=new THREE.Vector2(target.x,target.z);
       const ring=this.ring(target,'#b995ff');
-      const echo=this.ring(target,'#e4d7ff');echo.position.y=.24;
+      const echo=this.ring(target,'#e4d7ff');echo.position.y=target.y+.16;
       this.effects.push({kind:'ring',object:echo,age:0,duration:1.15,scale:4.7});
       this.effects.push({kind:'gravity',object:ring,center,age:0,duration:1.15});
-      this.burst(new THREE.Vector3(target.x,.3,target.z),'#c4a4ff',16,1.8);
+      this.burst(new THREE.Vector3(target.x,target.y+.2,target.z),'#c4a4ff',16,1.8);
     }else if(spell==='Chaos')this.radial(spell,target,3.8,2.4,'#ff9ccc',17,0);
   }
 
   castFrost(target){
     this.radial('Frost',target,3.25,.25,'#91dcff',0,1.4);
-    this.burst(new THREE.Vector3(target.x,.4,target.z),'#b8ecff',34,2.1);
+    this.burst(new THREE.Vector3(target.x,target.y+.22,target.z),'#b8ecff',34,2.1);
     const material=new THREE.MeshStandardMaterial({color:'#c6f4ff',emissive:'#69c8e8',emissiveIntensity:.5,roughness:.2,metalness:.18,transparent:true,opacity:.92});
     for(let i=0;i<9;i++){
       const a=i*Math.PI*2/9,r=rand(.8,2.7),shard=new THREE.Mesh(new THREE.OctahedronGeometry(rand(.14,.25),0),material.clone());
-      shard.position.set(target.x+Math.cos(a)*r,rand(.65,1.25),target.z+Math.sin(a)*r);
+      const shardX=target.x+Math.cos(a)*r,shardZ=target.z+Math.sin(a)*r;
+      shard.position.set(shardX,this.worldStreamer.getHeightAt(shardX,shardZ)+rand(.65,1.25),shardZ);
       shard.rotation.set(rand(0,Math.PI),rand(0,Math.PI),rand(0,Math.PI));this.scene.add(shard);
       this.debris.push({object:shard,v:new THREE.Vector3(Math.cos(a)*rand(.15,.55),rand(1.4,2.8),Math.sin(a)*rand(.15,.55)),age:0,duration:rand(.8,1.35),gravity:1.7});
     }
@@ -592,11 +702,11 @@ class FrogWizardGame {
     });
   }
 
-  ring(p,color) {const m=new THREE.Mesh(new THREE.TorusGeometry(.75,.065,8,64),new THREE.MeshBasicMaterial({color,transparent:true,opacity:.95,depthWrite:false}));m.rotation.x=Math.PI/2;m.position.set(p.x,.22,p.z);this.scene.add(m);return m;}
+  ring(p,color) {const m=new THREE.Mesh(new THREE.TorusGeometry(.75,.065,8,64),new THREE.MeshBasicMaterial({color,transparent:true,opacity:.95,depthWrite:false}));m.rotation.x=Math.PI/2;m.position.set(p.x,p.y+.1,p.z);this.scene.add(m);return m;}
   lineEffect(points,color,duration){const o=new THREE.Line(new THREE.BufferGeometry().setFromPoints(points),new THREE.LineBasicMaterial({color,transparent:true}));this.scene.add(o);this.effects.push({kind:'line',object:o,age:0,duration});}
   radial(spell,target,radius,damage,color,impulse,freeze){
     const ring=this.ring(target,color);this.effects.push({kind:'ring',object:ring,age:0,duration:.58,scale:radius*1.28});
-    this.burst(new THREE.Vector3(target.x,.35,target.z),color,spell==='Chaos'?46:34,radius*1.5);
+    this.burst(new THREE.Vector3(target.x,target.y+.22,target.z),color,spell==='Chaos'?46:34,radius*1.5);
     this.props.forEach(p=>{if(!p.destroyed&&dist(p.group.position,{x:target.x,z:target.z})<=radius){this.hitProp(p,spell,target,damage,impulse);if(freeze)this.freezeProp(p,freeze);}});
   }
   damageLine(a,b){
@@ -742,7 +852,7 @@ class FrogWizardGame {
         e.object.rotation.y+=dt*5;e.object.rotation.z+=dt*2.4;
         const trailStep=Math.floor(e.age*18);
         if(trailStep!==e.lastTrail){e.lastTrail=trailStep;this.burst(e.object.position,'#ffad5c',2,.28);}
-        if(t>=1){this.radial('Fireball',e.target,2.1,1.25,'#ff875a',11,0);this.burst(new THREE.Vector3(e.target.x,.8,e.target.z),'#fff0b3',18,1.35);this.scene.remove(e.object);this.disposeEffectObject(e.object);this.effects.splice(i,1);continue;}
+        if(t>=1){const impact=e.impactTarget||e.target;this.radial('Fireball',impact,2.1,1.25,'#ff875a',11,0);this.burst(new THREE.Vector3(impact.x,impact.y+.48,impact.z),'#fff0b3',18,1.35);this.scene.remove(e.object);this.disposeEffectObject(e.object);this.effects.splice(i,1);continue;}
       }
       if(e.kind==='ring'){e.object.scale.setScalar(.6+t*e.scale);e.object.material.opacity=1-t;}
       if(e.kind==='gravity'){e.object.scale.setScalar(.8+t*4.2);e.object.rotation.y+=dt*2.7;e.object.material.opacity=.95-t*.5;
