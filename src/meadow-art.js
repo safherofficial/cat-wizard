@@ -391,7 +391,8 @@ function addFernPatches(game){
   patches.forEach(([x,z])=>{
     for(let i=0;i<perPatch;i++){
       const angle=i*TAU/perPatch+random()*.45;
-      dummy.position.set(x+Math.cos(angle)*(.08+random()*.18),.025,z+Math.sin(angle)*(.08+random()*.18));
+      const baseY=Math.max(.025,-.095+terrainRelief(x,z));
+      dummy.position.set(x+Math.cos(angle)*(.08+random()*.18),baseY,z+Math.sin(angle)*(.08+random()*.18));
       const size=.78+random()*.48;
       dummy.scale.set(size,size,size);
       dummy.rotation.set((random()-.5)*.13,angle,(random()-.5)*.16);
