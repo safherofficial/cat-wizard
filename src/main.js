@@ -460,20 +460,13 @@ class FrogWizardGame {
   screenToWorld(p) {
     const r=this.canvas.getBoundingClientRect(),ndc=new THREE.Vector2(((p.x-r.left)/r.width)*2-1,-(((p.y-r.top)/r.height)*2-1));
     this.raycaster.setFromCamera(ndc,this.camera);
-    const terrainTargets=[
-      ...(this.meadowTerrainMeshes||[]),
-      ...(this.worldStreamer?.getTerrainMeshes()||[])
-    ];
-    const intersections=this.raycaster.intersectObjects(terrainTargets,false);
-    if(intersections.length){
-      const point=intersections[0].point.clone();
-      point.y+=.12;
-      return point;
-    }
+    // Keep spell drawing lightweight: project onto a horizontal plane just
+    // below the player, then sample the deterministic world heightfield.
+    // Avoid triangle-raycasting every streamed chunk for every stroke point.
     const playerY=this.player?.position.y||0;
-    const fallbackPlane=new THREE.Plane(new THREE.Vector3(0,1,0),-playerY);
+    const aimPlane=new THREE.Plane(new THREE.Vector3(0,1,0),-(playerY-.05));
     const hit=new THREE.Vector3();
-    if(!this.raycaster.ray.intersectPlane(fallbackPlane,hit)){
+    if(!this.raycaster.ray.intersectPlane(aimPlane,hit)){
       return new THREE.Vector3(this.player.position.x,playerY+.12,this.player.position.z);
     }
     hit.y=this.worldStreamer.getHeightAt(hit.x,hit.z)+.12;
