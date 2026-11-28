@@ -247,6 +247,18 @@ class FrogWizardGame {
         const actions = Object.create(null);
         for (const clip of clips) actions[clip.name] = mixer.clipAction(clip);
 
+        const idle = clips.find(clip => /^idle$/i.test(clip.name));
+        if (!idle) throw new Error('The Frog Wizard Idle animation is missing.');
+        const idleAction = actions[idle.name];
+        idleAction.reset();
+        idleAction.enabled = true;
+        idleAction.paused = false;
+        idleAction.clampWhenFinished = false;
+        idleAction.setLoop(THREE.LoopRepeat, Infinity);
+        idleAction.setEffectiveTimeScale(1);
+        idleAction.setEffectiveWeight(1);
+        idleAction.play();
+
         const playerShadow = this.player.children.find(child =>
           child.isMesh && child.geometry?.type === 'CircleGeometry'
         );
@@ -263,14 +275,9 @@ class FrogWizardGame {
         this.frogModel = model;
         this.frogMixer = mixer;
         this.frogActions = actions;
-        this.frogCurrentAction = null;
-        this.frogCurrentName = '';
+        this.frogCurrentAction = idleAction;
+        this.frogCurrentName = idle.name;
         this.frogActionLock = 0;
-
-        const idle = clips.find(clip => /^idle$/i.test(clip.name));
-        if (!idle || !this.playFrogAnimation(idle.name, { fade: 0 })) {
-          throw new Error('The Frog Wizard Idle animation could not be started.');
-        }
 
         this.modelLoadInFlight = false;
         this.modelLoadState = 'rendering';
