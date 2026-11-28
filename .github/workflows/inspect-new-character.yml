@@ -1,0 +1,51 @@
+name: Inspect new character package
+
+on:
+  push:
+    branches:
+      - inspect/new-character-assets
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout package
+        uses: actions/checkout@v4
+      - name: Extract and inspect FBX assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p audit-output extracted
+          echo "=== Archive metadata ===" | tee audit-output/new-character-audit.txt
+          stat -c '%n | %s bytes' new-character/6-Final.zip | tee -a audit-output/new-character-audit.txt
+          unzip -t new-character/6-Final.zip | tail -n 2 | tee -a audit-output/new-character-audit.txt
+          unzip -q new-character/6-Final.zip -d extracted
+          echo | tee -a audit-output/new-character-audit.txt
+          echo "=== Extracted files ===" | tee -a audit-output/new-character-audit.txt
+          find extracted new-character/textures -type f -printf '%p | %s bytes\n' | sort | tee -a audit-output/new-character-audit.txt
+          echo | tee -a audit-output/new-character-audit.txt
+          echo "=== File types ===" | tee -a audit-output/new-character-audit.txt
+          find extracted new-character/textures -type f -print0 | xargs -0 -r file | tee -a audit-output/new-character-audit.txt
+          echo | tee -a audit-output/new-character-audit.txt
+          echo "=== FBX metadata ===" | tee -a audit-output/new-character-audit.txt
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq assimp-utils
+          while IFS= read -r -d '' model; do
+            echo "--- $model ---" | tee -a audit-output/new-character-audit.txt
+            assimp info "$model" 2>&1 | tee -a audit-output/new-character-audit.txt || true
+            echo | tee -a audit-output/new-character-audit.txt
+          done < <(find extracted -type f -iname '*.fbx' -print0)
+          echo "=== Repository textures ===" | tee -a audit-output/new-character-audit.txt
+          find new-character/textures -type f -printf '%p | %s bytes\n' | tee -a audit-output/new-character-audit.txt
+      - name: Upload inspection report and extracted package
+        uses: actions/upload-artifact@v4
+        with:
+          name: new-character-inspection
+          path: |
+            audit-output/
+            extracted/
+          if-no-files-found: error
+          retention-days: 7
