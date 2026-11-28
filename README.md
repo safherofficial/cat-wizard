@@ -57,8 +57,6 @@ src/
   main.js           Three.js scene, controls, combat and runtime loop
   gesture.js        one-stroke recognizer and spell templates
   style.css         responsive browser shell and HUD
-public/assets/
-  cat-wizard.webp  full original cat artwork, transparent WebP
 tests/
   gesture.test.js   gesture classification checks
 docs/
