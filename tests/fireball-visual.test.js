@@ -7,62 +7,73 @@ import {
   FIREBALL_VISUAL_SPEC
 } from '../src/fireball-visual.js';
 
-test('Fireball is built from flame geometry, a molten shell and a hot core', () => {
+function disposeFireball(fireball, glow) {
+  fireball.traverse(node => {
+    node.geometry?.dispose();
+    if (node.material) {
+      for (const material of Array.isArray(node.material) ? node.material : [node.material]) {
+        material.dispose();
+      }
+    }
+  });
+  glow.dispose();
+}
+
+test('Fireball has layered flame geometry, a hot core and instanced embers', () => {
   const glow = new THREE.Texture();
   const fireball = createFireballVisual(THREE, glow);
 
   assert.equal(fireball.name, 'IncandescentFireball');
-  assert.equal(FIREBALL_VISUAL_SPEC.flameTongues, 12);
+  assert.equal(FIREBALL_VISUAL_SPEC.flameTongues, 28);
+  assert.equal(FIREBALL_VISUAL_SPEC.trailingFlames, 6);
+  assert.equal(FIREBALL_VISUAL_SPEC.innerFlames, 8);
+  assert.equal(FIREBALL_VISUAL_SPEC.emberSparks, 12);
   assert.equal(FIREBALL_VISUAL_SPEC.hasHotCore, true);
   assert.equal(FIREBALL_VISUAL_SPEC.hasIncandescentShell, true);
+  assert.equal(FIREBALL_VISUAL_SPEC.hasLayeredFlames, true);
   assert.equal(FIREBALL_VISUAL_SPEC.hasTrailingFlames, true);
 
   const flames = fireball.getObjectByName('FireballFlameTongues');
+  const embers = fireball.getObjectByName('FireballEmbers');
   const shell = fireball.getObjectByName('MoltenFireShell');
   const core = fireball.getObjectByName('MoltenCore');
   const hotCore = fireball.getObjectByName('WhiteHotCenter');
 
   assert.ok(flames?.isInstancedMesh);
-  assert.equal(flames.count, 12);
+  assert.equal(flames.count, 28);
   assert.ok(flames.geometry.getAttribute('color'));
+  assert.ok(flames.instanceColor);
+  assert.ok(embers?.isInstancedMesh);
+  assert.equal(embers.count, 12);
   assert.ok(shell?.isMesh);
   assert.ok(core?.isMesh);
   assert.ok(hotCore?.isMesh);
-  assert.ok(fireball.children.some(child => child.isSprite));
+  assert.equal(fireball.getObjectByName('FireballOuterGlow')?.isSprite, true);
+  assert.equal(fireball.getObjectByName('FireballInnerGlow')?.isSprite, true);
 
-  fireball.traverse(node => {
-    node.geometry?.dispose();
-    if (node.material) {
-      for (const material of Array.isArray(node.material) ? node.material : [node.material]) {
-        material.dispose();
-      }
-    }
-  });
-  glow.dispose();
+  disposeFireball(fireball, glow);
 });
 
-test('Fireball flames animate with finite instance transforms', () => {
+test('Fireball flame layers and embers animate with finite instance transforms', () => {
   const glow = new THREE.Texture();
   const fireball = createFireballVisual(THREE, glow);
   const flames = fireball.getObjectByName('FireballFlameTongues');
-  const before = flames.instanceMatrix.array.slice();
+  const embers = fireball.getObjectByName('FireballEmbers');
+  const flamesBefore = flames.instanceMatrix.array.slice();
+  const embersBefore = embers.instanceMatrix.array.slice();
 
-  updateFireballVisual(THREE, fireball, .17);
-  const after = flames.instanceMatrix.array;
+  updateFireballVisual(THREE, fireball, 0.17);
 
-  assert.equal(after.length, before.length);
-  assert.ok(after.every(Number.isFinite));
-  assert.ok(after.some((value, index) => Math.abs(value - before[index]) > 1e-6));
+  const flamesAfter = flames.instanceMatrix.array;
+  const embersAfter = embers.instanceMatrix.array;
+  assert.equal(flamesAfter.length, flamesBefore.length);
+  assert.equal(embersAfter.length, embersBefore.length);
+  assert.ok(flamesAfter.every(Number.isFinite));
+  assert.ok(embersAfter.every(Number.isFinite));
+  assert.ok(flamesAfter.some((value, index) => Math.abs(value - flamesBefore[index]) > 1e-6));
+  assert.ok(embersAfter.some((value, index) => Math.abs(value - embersBefore[index]) > 1e-6));
 
-  fireball.traverse(node => {
-    node.geometry?.dispose();
-    if (node.material) {
-      for (const material of Array.isArray(node.material) ? node.material : [node.material]) {
-        material.dispose();
-      }
-    }
-  });
-  glow.dispose();
+  disposeFireball(fireball, glow);
 });
 
 test('updating an unrelated group safely does nothing', () => {
