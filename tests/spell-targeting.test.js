@@ -25,7 +25,7 @@ test('symmetric glyph path aims at its geometric center', () => {
   assert.ok(Math.abs(aim.y - 180) < 1);
 });
 
-test('resampling keeps aim stable when pointer samples are unevenly spaced', () => {
+test('aim stays stable when pointer samples are unevenly spaced', () => {
   const horizontal = Array.from({ length: 21 }, (_, index) => ({
     x: index * 5,
     y: 100
