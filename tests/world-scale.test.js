@@ -41,7 +41,7 @@ test('nearby chunk streaming is bounded, deterministic and overlap-free', () => 
 
   const edge = getActiveChunkCoordinates(30000, 0);
   assert.ok(edge.length > 0);
-  assert.ok(edge.length < first.length);
+  assert.equal(edge.length, 25);
   for (const chunk of edge) assert.equal(chunk.key, chunk.x + ':' + chunk.z);
 });
 
