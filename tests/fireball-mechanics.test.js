@@ -123,3 +123,11 @@ test('invalid elapsed time cannot advance or trigger fire events', () => {
   assert.equal(result.expired, false);
   assert.equal(burn.remaining, initialRemaining);
 });
+
+test('an expired burn cannot start a late chain spread', () => {
+  const burn = createFireBurnState(0);
+  const result = advanceFireBurnState(burn, FIREBALL_BURN.duration + .1);
+  assert.equal(result.expired, true);
+  assert.equal(result.shouldSpread, false);
+  assert.equal(result.shouldTick, false);
+});
