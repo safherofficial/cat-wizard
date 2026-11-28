@@ -42,7 +42,7 @@ jobs:
           find new-character/textures -type f -printf '%p | %s bytes\n' | tee -a audit-output/new-character-audit.txt
           cp extracted/6-Final.fbx preview/public/assets/6-Final.fbx
           cp extracted/Mesh_Base_Color.PNG preview/public/assets/Mesh_Base_Color.PNG
-          npm ci
+          npm install --no-audit --no-fund
           cat > preview/index.html <<'HTML'
           <!doctype html>
           <html lang="en">
