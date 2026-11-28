@@ -85,7 +85,8 @@ def bind_character_texture(texture_path):
         material.node_tree.links.new(texture_node.outputs["Color"], principled.inputs["Base Color"])
         if "Alpha" in principled.inputs and image.channels == 4:
             material.node_tree.links.new(texture_node.outputs["Alpha"], principled.inputs["Alpha"])
-            material.blend_method = "CLIP" if hasattr(material, "blend_method") else "OPAQUE"
+            if hasattr(material, "blend_method"):
+                material.blend_method = "CLIP"
         principled.inputs["Roughness"].default_value = 0.82
         assigned.append(material.name)
 
@@ -189,8 +190,20 @@ def key_pose(armature, root, frame, root_location, pose_values):
     set_bone_sway(armature, "spine.003", (0, 1, 0), math.radians(pose_values.get("spine_twist", 0.0)))
     set_bone_sway(armature, "spine.004", (1, 0, 0), math.radians(pose_values.get("head_tilt", 0.0)))
 
-    for pose_bone in armature.pose.bones:
-        pose_bone.keyframe_insert(data_path="rotation_quaternion", frame=frame, group=pose_bone.name)
+    animated_bones = (
+        "shoulder.L", "shoulder.R",
+        "upper_arm.L", "upper_arm.R",
+        "forearm.L", "forearm.R",
+        "spine.002", "spine.003", "spine.004",
+    )
+    for bone_name in animated_bones:
+        pose_bone = armature.pose.bones.get(bone_name)
+        if pose_bone is not None:
+            pose_bone.keyframe_insert(
+                data_path="rotation_quaternion",
+                frame=frame,
+                group=pose_bone.name
+            )
 
 
 def add_action_track(obj, action, name, end_frame):
@@ -214,10 +227,6 @@ def build_animation(armature, root, name, fps, frames):
     scene.render.fps = fps
     scene.frame_start = 1
     scene.frame_end = frame_end
-
-    for obj in (armature, root):
-        if obj.animation_data:
-            obj.animation_data_clear()
 
     arm_action = bpy.data.actions.new(name=f"{name}_Rig")
     root_action = bpy.data.actions.new(name=f"{name}_Root")
@@ -279,6 +288,10 @@ def build_animation_library(armature, root):
             (18, 0.000, {"arm_relax": 30, "spine_lean": 0.0, "spine_twist": 0.0}),
         ],
     }
+
+    for obj in (armature, root):
+        if obj.animation_data:
+            obj.animation_data_clear()
 
     end_frames = {}
     for name, frames in clips.items():
