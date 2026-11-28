@@ -4,6 +4,7 @@ import { clone as cloneSkinnedModel } from 'three/addons/utils/SkeletonUtils.js'
 import { buildLighting as buildArtLighting, buildArena as buildArtArena, buildFrogWizardFallback, animateWorld } from './world-art.js';
 import { recognizeGesture, SPELLS } from './gesture.js';
 import { gestureTerminationForEvent } from './gesture-session.js';
+import { createFireballVisual, updateFireballVisual } from './fireball-visual.js';
 import { FIREBALL_BURN, advanceFireBurnState, createFireBurnState, findFireSpreadTarget, isFireballCombustible } from './fireball-mechanics.js';
 import { gestureAimScreenPoint } from './spell-targeting.js';
 import { cameraRelativeMovement } from './camera-controls.js';
@@ -673,13 +674,14 @@ class FrogWizardGame {
     this.playFrogAnimation('Cast',{once:true,fade:.08});
     this.castCount++;this.lastSpell=SPELLS[spell].name;this.status(this.lastSpell+' cast · '+Math.round(confidence*100)+'% match');this.updateHud();
     if(spell==='Fireball'){
-      const orb=new THREE.Group();
-      const shell=new THREE.Mesh(new THREE.IcosahedronGeometry(.28,1),new THREE.MeshStandardMaterial({color:'#ff6a3d',emissive:'#ff542c',emissiveIntensity:1.9,roughness:.28,flatShading:true}));
-      const core=new THREE.Mesh(new THREE.SphereGeometry(.145,12,10),new THREE.MeshBasicMaterial({color:'#fff1b4',toneMapped:false}));
-      const glow=new THREE.Sprite(new THREE.SpriteMaterial({map:this.glowTexture,color:'#ff8a42',transparent:true,opacity:.95,blending:THREE.AdditiveBlending,depthWrite:false,toneMapped:false}));
-      glow.scale.set(1.5,1.5,1);orb.add(shell,core,glow);orb.add(new THREE.PointLight('#ff783e',6,4));
+      const orb=createFireballVisual(THREE,this.glowTexture);
+      const start=new THREE.Vector3(this.player.position.x,this.player.position.y+.95,this.player.position.z);
+      const end=new THREE.Vector3(target.x,target.y+.55,target.z);
+      const travel=end.clone().sub(start);
+      if(travel.lengthSq()<1e-6)travel.set(0,0,1);
+      orb.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1),travel.normalize());
       this.scene.add(orb);
-      this.effects.push({kind:'fire',object:orb,start:new THREE.Vector3(this.player.position.x,this.player.position.y+.95,this.player.position.z),target:new THREE.Vector3(target.x,target.y+.55,target.z),impactTarget:target.clone(),age:0,duration:.46,lastTrail:-1});
+      this.effects.push({kind:'fire',object:orb,start,target:end,impactTarget:target.clone(),age:0,duration:.46,lastTrail:-1});
     }else if(spell==='Thunderbolt'){
       const a=new THREE.Vector3(this.player.position.x,this.player.position.y+.8,this.player.position.z),b=new THREE.Vector3(target.x,target.y+.55,target.z);
       this.addLightning(a,b);
@@ -1011,7 +1013,7 @@ class FrogWizardGame {
     for(let i=this.effects.length-1;i>=0;i--){const e=this.effects[i];e.age+=dt;const t=clamp(e.age/e.duration,0,1);
       if(e.kind==='fire'){
         e.object.position.copy(e.start).lerp(e.target,t);
-        e.object.rotation.y+=dt*5;e.object.rotation.z+=dt*2.4;
+        updateFireballVisual(THREE,e.object,e.age);
         const trailStep=Math.floor(e.age*18);
         if(trailStep!==e.lastTrail){e.lastTrail=trailStep;this.burst(e.object.position,'#ffad5c',2,.28);}
         if(t>=1){const impact=e.impactTarget||e.target;this.radial('Fireball',impact,FIREBALL_BURN.blastRadius,FIREBALL_BURN.explosionDamage,'#ff875a',FIREBALL_BURN.explosionImpulse,0);this.igniteFlammableProps(impact);this.burst(new THREE.Vector3(impact.x,impact.y+.48,impact.z),'#fff0b3',22,1.45);this.scene.remove(e.object);this.disposeEffectObject(e.object);this.effects.splice(i,1);continue;}
