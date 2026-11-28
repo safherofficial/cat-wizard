@@ -990,11 +990,7 @@ class FrogWizardGame {
 
       if (prop.burning) {
         this.updateBurningProp(prop, dt);
-        if (prop.destroyed || prop.burning) {
-          if (prop.destroyed || prop.frozen <= 0) {
-            if (prop.destroyed) return;
-          }
-        }
+        if (prop.destroyed) return;
       }
 
       if (prop.frozen > 0) {
