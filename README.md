@@ -10,7 +10,7 @@ Frog Wizard now runs natively in the browser on **Three.js 0.187.0** with **Vite
 
 - A hand-painted meadow arena with a winding dirt path, river, swaying 3D grass, wildflowers, trees, cottage, windmill, standing stones, fireflies and a floating spell core.
 - Frog Wizard is the main character, loaded from an optimized 8.79 MB rigged GLB with a 21-joint skeleton and five animation clips: Idle, Walk, Run, Cast and Hit. WebP textures retain their original 2048×2048 resolution and base-color alpha, reducing the exported asset by 57.9% compared with the 20.85 MB Blender GLB. The runtime normalizes model height and ground pivot, enables mesh shadows, and uses a distinct green Frog Wizard fallback while the external asset loads or if the network is unavailable; a cat is never instantiated.
-- Desktop movement with WASD or arrow keys; hold Shift to run.
+- Desktop movement with WASD or arrow keys relative to camera facing; hold Shift to run. Hold the right mouse button and drag to orbit the follow camera.
 - Touch movement on the left side and independent spell drawing on the right side.
 - Five normalized one-stroke gesture templates with forward/reverse recognition and rejection of short or straight strokes.
 - World time slows to 15% during drawing and eases back over 250 ms after release.

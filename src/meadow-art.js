@@ -396,12 +396,22 @@ export function buildMeadowArena(game){
 }
 
 export function animateMeadow(game,dt){
-  if(game.player){
-    const p=game.player.position;
-    const target=new THREE.Vector3(p.x*.12,7.25,p.z+7.8);
-    const look=new THREE.Vector3(p.x,1.2,p.z-2.45);
-    const a=1-Math.exp(-dt*2.8);
-    game.camera.position.lerp(target,a);game.cameraLook.lerp(look,a);game.camera.lookAt(game.cameraLook);
+  if (game.player) {
+    const p = game.player.position;
+    // Keep the original framing and distance, but orbit the camera around the
+    // moving player instead of snapping it back to a fixed world-space bearing.
+    const look = new THREE.Vector3(p.x, 1.2, p.z - 2.45);
+    const horizontal = game.cameraDistance * Math.cos(game.cameraPitch);
+    const vertical = game.cameraDistance * Math.sin(game.cameraPitch);
+    const cameraTarget = new THREE.Vector3(
+      look.x + Math.sin(game.cameraYaw) * horizontal,
+      look.y + vertical,
+      look.z + Math.cos(game.cameraYaw) * horizontal
+    );
+    const smoothing = 1 - Math.exp(-dt * 2.8);
+    game.camera.position.lerp(cameraTarget, smoothing);
+    game.cameraLook.lerp(look, smoothing);
+    game.camera.lookAt(game.cameraLook);
   }
   const shader=game.grassMaterial?.userData?.shader;
   if(shader?.uniforms?.uMeadowTime)shader.uniforms.uMeadowTime.value=game.worldTime;

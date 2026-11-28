@@ -22,7 +22,7 @@ The deployable site is written to `dist/`.
 
 ## Controls
 
-- Desktop: WASD or arrow keys move Frog Wizard; hold Shift while moving to run. Hold the left mouse button, draw a single glyph and release to cast.
+- Desktop: WASD or arrow keys move Frog Wizard relative to the camera's current facing; hold Shift while moving to run. Hold the right mouse button and drag to orbit the follow camera. Hold the left mouse button, draw a single glyph and release to cast.
 - Touch: hold and drag on the left 32% of the game surface to move; draw and release on the right side to cast. Pointer IDs are independent, allowing movement and spell drawing together.
 - Drawing reduces world simulation speed to 15%; after release it eases back to full speed over 250 ms.
 
