@@ -59,3 +59,13 @@ kbd{border-color:#849d8a6b;background:#fffdf4;color:#405c5c}
 .spell-item{border-color:#b6c8b077;background:#fffdf3aa}
 .spell-item strong{color:#47615f}.spell-item small{color:#82958d}
 .footer{color:#68817e}.footer span:first-child{color:#b17e4b}
+
+
+/* Metric world coordinates */
+.world-coordinate-card{min-width:218px}
+.world-coordinate-card small{display:block;margin-top:5px;color:#63817d;font:8px 'DM Mono',monospace;letter-spacing:.04em}
+@media(max-width:560px){
+  .world-coordinate-card{min-width:194px;max-width:calc(100vw - 42px)}
+  .world-coordinate-card strong{font-size:11px}
+  .world-coordinate-card small{font-size:7px}
+}
