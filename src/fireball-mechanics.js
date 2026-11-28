@@ -3,8 +3,8 @@ export const FIREBALL_BURN = Object.freeze({
   explosionDamage: 1.25,
   explosionImpulse: 11,
   ignitionRadius: 2.7,
-  duration: 3.25,
-  tickInterval: .65,
+  duration: 3.3,
+  tickInterval: .6,
   tickDamage: .38,
   spreadDelay: .7,
   spreadRadius: 2.8,
@@ -61,4 +61,46 @@ export function findFireSpreadTarget(source, props, radius = FIREBALL_BURN.sprea
   }
 
   return nearest;
+}
+
+export function createFireBurnState(chainDepth = 0) {
+  return {
+    remaining: FIREBALL_BURN.duration,
+    tick: FIREBALL_BURN.tickInterval,
+    spread: FIREBALL_BURN.spreadDelay,
+    chainDepth,
+    hasSpread: false
+  };
+}
+
+// Advance one bounded simulation step and report the events the game should
+// apply. The caller owns damage, visual effects and object lifecycle.
+export function advanceFireBurnState(burn, dt) {
+  if (!burn || !Number.isFinite(dt) || dt < 0) {
+    return { shouldTick: false, shouldSpread: false, expired: false };
+  }
+
+  burn.remaining -= dt;
+  burn.tick -= dt;
+  let shouldTick = false;
+  let shouldSpread = false;
+
+  if (burn.tick <= 0 && burn.remaining > 0) {
+    burn.tick += FIREBALL_BURN.tickInterval;
+    shouldTick = true;
+  }
+
+  if (canSpreadFire(burn.chainDepth, burn.hasSpread)) {
+    burn.spread -= dt;
+    if (burn.spread <= 0) {
+      burn.hasSpread = true;
+      shouldSpread = true;
+    }
+  }
+
+  return {
+    shouldTick,
+    shouldSpread,
+    expired: burn.remaining <= 0
+  };
 }
