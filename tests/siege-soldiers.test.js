@@ -51,6 +51,8 @@ test('a loaded soldier model replaces every fallback and remains grounded at arm
     for (const unit of units) {
       assert.equal(unit.modelFaction, faction);
       assert.ok(unit.visual?.parent === unit.group);
+      assert.equal(unit.visual.userData.siegePivotHeight, SOLDIER_MODEL_HEIGHT * 0.5,
+        'the soldier model rotates around its centre of mass when thrown');
       assert.equal(unit.group.children.length, 2, 'each troop keeps one ground shadow and one soldier model');
       const meshes = [];
       unit.visual.traverse(node => { if (node.isMesh) meshes.push(node); });
