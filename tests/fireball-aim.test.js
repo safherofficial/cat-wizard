@@ -12,8 +12,10 @@ test('glyph centre follows the drawn circle instead of a fixed screen direction'
     const angle = Math.PI * 2 * index / 48;
     return { x: cx + Math.cos(angle) * 34, y: cy + Math.sin(angle) * 34 };
   });
-  assert.deepEqual(glyphScreenCenter(circle(180, 140)), { x: 180, y: 140 });
-  assert.deepEqual(glyphScreenCenter(circle(410, 260)), { x: 410, y: 260 });
+  const first = glyphScreenCenter(circle(180, 140));
+  const second = glyphScreenCenter(circle(410, 260));
+  assert.ok(first && Math.hypot(first.x - 180, first.y - 140) < 0.1);
+  assert.ok(second && Math.hypot(second.x - 410, second.y - 260) < 0.1);
 });
 
 test('screen points map to the correct camera ray coordinates', () => {
@@ -66,4 +68,50 @@ test('ballistic targeting rejects invalid speeds, gravity and points', () => {
   assert.equal(ballisticLaunchToTarget(null, { x: 1, y: 2, z: 3 }, 22, 8.5), null);
   assert.equal(ballisticLaunchToTarget({ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }, 0, 8.5), null);
   assert.equal(ballisticLaunchToTarget({ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }, 22, -1), null);
+});
+
+test('glyph centre remains accurate when the hand moves at uneven speeds', () => {
+  const points = [];
+  const centre = { x: 265, y: 185 };
+  for (let index = 0; index <= 180; index++) {
+    const angle = Math.PI * 2 * index / 180;
+    const warped = angle < Math.PI
+      ? angle * 0.35
+      : Math.PI * 0.35 + (angle - Math.PI) * 1.65;
+    points.push({
+      x: centre.x + Math.cos(warped) * 62,
+      y: centre.y + Math.sin(warped) * 62
+    });
+  }
+  const fitted = glyphScreenCenter(points);
+  assert.ok(fitted);
+  assert.ok(Math.hypot(fitted.x - centre.x, fitted.y - centre.y) < 1.25);
+});
+
+test('glyph centre ignores invalid and repeated pointer samples', () => {
+  const points = [
+    { x: 100, y: 100 },
+    { x: 100, y: 100 },
+    null,
+    { x: Number.NaN, y: 7 },
+    { x: 140, y: 100 },
+    { x: 140, y: 140 },
+    { x: 100, y: 140 },
+    { x: 100, y: 100 }
+  ];
+  assert.ok(glyphScreenCenter(points));
+});
+
+test('short-range Fireball gets enough airtime to read as a projectile', () => {
+  const launch = ballisticLaunchToTarget(
+    { x: 0, y: 1.8, z: 0 },
+    { x: 0, y: 0, z: -2 },
+    22, 8.5, 3.4
+  );
+  assert.ok(launch);
+  assert.equal(launch.flightTime, 0.24);
+  const impactY = 1.8 +
+    launch.direction.y * launch.speed * launch.flightTime -
+    0.5 * 8.5 * launch.flightTime ** 2;
+  assert.ok(Math.abs(impactY) < 1e-9);
 });

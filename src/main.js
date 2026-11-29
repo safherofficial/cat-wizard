@@ -90,6 +90,13 @@ class FrogWizardGame {
     this.debris = [];
     this.gesturePointer = null;
     this.gesturePoints = [];
+    this.glyphStrokeDirty = false;
+    this.gestureCanvasRatio = 1;
+    this.glyphClearTimer = null;
+    this.aimPreviewDirty = false;
+    this.aimPreviewLastUpdate = 0;
+    this.aimPreviewLine = null;
+    this.aimPreviewMarker = null;
     this.cameraPointer = null;
     this.cameraLastPointer = null;
     this.movePointer = null;
@@ -107,6 +114,7 @@ class FrogWizardGame {
     this.worldStreamer = new WorldStreamer(this.scene);
     this.buildPlayer();
     this.buildFirstPersonGear();
+    this.buildFireballAimPreview();
     this.worldStreamer.update(this.player.position.x,this.player.position.z);
     this.player.position.y=this.worldStreamer.getHeightAt(this.player.position.x,this.player.position.z)+.09;
     this.worldHudElapsed=0;
@@ -583,8 +591,15 @@ class FrogWizardGame {
 
   beginGlyphDrawing(event) {
     if (this.gesturePointer !== null || !event) return false;
+    if (this.glyphClearTimer !== null) {
+      window.clearTimeout(this.glyphClearTimer);
+      this.glyphClearTimer = null;
+    }
     this.gesturePointer = event.pointerId;
     this.gesturePoints = [];
+    this.glyphStrokeDirty = false;
+    this.aimPreviewDirty = false;
+    this.hideFireballAimPreview();
     this.clearGlyphDrawing();
     this.appendGlyphPointerSamples(event, true);
     this.timeScale = 0.15;
@@ -615,49 +630,69 @@ class FrogWizardGame {
         y: clamp(sample.clientY - rect.top, 0, rect.height)
       };
       const previous = this.gesturePoints.at(-1);
-      const minDistance = forceFinal && index === samples.length - 1 ? 0.25 : 1.2;
+      const minDistance = forceFinal && index === samples.length - 1 ? 0.12 : 0.55;
       if (previous && Math.hypot(point.x - previous.x, point.y - previous.y) < minDistance) continue;
       this.gesturePoints.push(point);
-      if (previous) this.drawGlyphSegment(previous, point);
       appended++;
+    }
+    if (appended > 0) {
+      this.glyphStrokeDirty = true;
+      this.aimPreviewDirty = true;
     }
     return appended;
   }
 
-  drawGlyphSegment(start, end) {
+  renderGlyphStroke() {
+    if (!this.glyphStrokeDirty || !this.gestureContext || !this.gestureCanvas) return;
     const context = this.gestureContext;
-    if (!context) return;
+    const points = this.gesturePoints;
+    const ratio = this.gestureCanvasRatio || 1;
+    context.clearRect(0, 0, this.gestureCanvas.width / ratio, this.gestureCanvas.height / ratio);
+    this.glyphStrokeDirty = false;
+    if (points.length < 2) return;
+
+    // Draw once per display frame, not once per coalesced pointer sample.
+    // The overlay is independent from the slowed 3D simulation.
     context.save();
     context.globalCompositeOperation = 'lighter';
     context.lineCap = 'round';
     context.lineJoin = 'round';
     context.beginPath();
-    context.moveTo(start.x, start.y);
-    context.lineTo(end.x, end.y);
-    context.strokeStyle = 'rgba(255, 119, 48, 0.24)';
-    context.lineWidth = 13;
-    context.shadowColor = 'rgba(255, 91, 28, 0.95)';
-    context.shadowBlur = 20;
+    context.moveTo(points[0].x, points[0].y);
+    for (let index = 1; index < points.length - 1; index++) {
+      const current = points[index];
+      const next = points[index + 1];
+      const midX = (current.x + next.x) * 0.5;
+      const midY = (current.y + next.y) * 0.5;
+      context.quadraticCurveTo(current.x, current.y, midX, midY);
+    }
+    const last = points.at(-1);
+    context.lineTo(last.x, last.y);
+
+    context.strokeStyle = 'rgba(255, 112, 48, 0.26)';
+    context.lineWidth = 10;
+    context.shadowColor = 'rgba(255, 91, 28, 0.82)';
+    context.shadowBlur = 8;
     context.stroke();
-    context.beginPath();
-    context.moveTo(start.x, start.y);
-    context.lineTo(end.x, end.y);
-    context.strokeStyle = 'rgba(255, 238, 190, 0.96)';
-    context.lineWidth = 2.8;
-    context.shadowColor = 'rgba(255, 189, 98, 0.95)';
-    context.shadowBlur = 9;
+
+    context.shadowBlur = 3;
+    context.strokeStyle = 'rgba(255, 245, 220, 0.98)';
+    context.lineWidth = 2.35;
     context.stroke();
     context.restore();
   }
 
   clearGlyphDrawing() {
     if (!this.gestureContext || !this.gestureCanvas) return;
-    this.gestureContext.clearRect(0, 0, this.gestureCanvas.width, this.gestureCanvas.height);
+    const ratio = this.gestureCanvasRatio || 1;
+    this.gestureContext.clearRect(0, 0, this.gestureCanvas.width / ratio, this.gestureCanvas.height / ratio);
+    this.glyphStrokeDirty = false;
   }
 
   completeGlyphDrawing(event) {
     if (this.gesturePointer === null) return false;
     this.appendGlyphPointerSamples(event, true);
+    this.renderGlyphStroke();
     const recognition = recognizeGesture(this.gesturePoints);
     this.gesturePointer = null;
     this.canvas.classList.remove('drawing-spell');
@@ -665,8 +700,13 @@ class FrogWizardGame {
     this.restore = { from: this.timeScale, elapsed: 0, duration: 0.25 };
     if (validFireballGlyph) this.launchFireball(this.gesturePoints);
     else this.status('Glyph not recognised · draw and close the Fireball circle');
+    this.hideFireballAimPreview();
     this.gesturePoints = [];
-    window.setTimeout(() => this.clearGlyphDrawing(), 220);
+    if (this.glyphClearTimer !== null) window.clearTimeout(this.glyphClearTimer);
+    this.glyphClearTimer = window.setTimeout(() => {
+      this.glyphClearTimer = null;
+      this.clearGlyphDrawing();
+    }, 220);
     return validFireballGlyph;
   }
 
@@ -674,8 +714,13 @@ class FrogWizardGame {
     if (this.gesturePointer === null) return false;
     this.gesturePointer = null;
     this.gesturePoints = [];
+    if (this.glyphClearTimer !== null) {
+      window.clearTimeout(this.glyphClearTimer);
+      this.glyphClearTimer = null;
+    }
     this.canvas.classList.remove('drawing-spell');
     this.clearGlyphDrawing();
+    this.hideFireballAimPreview();
     this.timeScale = 1;
     this.restore = null;
     this.status(reason === 'focus lost' ? 'Glyph cancelled · focus lost' : 'Glyph cancelled');
@@ -691,57 +736,215 @@ class FrogWizardGame {
     this.renderer.setSize(width, height, false);
     if (this.gestureCanvas && this.gestureContext) {
       const ratio = Math.min(window.devicePixelRatio || 1, 2);
+      this.gestureCanvasRatio = ratio;
       this.gestureCanvas.width = Math.round(width * ratio);
       this.gestureCanvas.height = Math.round(height * ratio);
       this.gestureContext.setTransform(ratio, 0, 0, ratio, 0, 0);
+      this.glyphStrokeDirty = this.gesturePoints.length > 1;
     }
   }
 
-  launchFireball(glyphPoints = []) {
-    const rect = this.canvas.getBoundingClientRect();
-    const center = glyphScreenCenter(glyphPoints);
-    if (!center || rect.width <= 0 || rect.height <= 0) {
-      this.status('Fireball aim unavailable · draw the circle inside the view');
-      return false;
-    }
+  buildFireballAimPreview() {
+    const segmentCount = 28;
+    const positions = new Float32Array((segmentCount + 1) * 3);
+    const geometry = new THREE.BufferGeometry();
+    const attribute = new THREE.BufferAttribute(positions, 3);
+    attribute.setUsage(THREE.DynamicDrawUsage);
+    geometry.setAttribute('position', attribute);
+    const lineMaterial = new THREE.LineBasicMaterial({
+      color: '#ffb36b', transparent: true, opacity: .76,
+      depthWrite: false, toneMapped: false
+    });
+    this.aimPreviewLine = new THREE.Line(geometry, lineMaterial);
+    this.aimPreviewLine.frustumCulled = false;
+    this.aimPreviewLine.visible = false;
+    this.scene.add(this.aimPreviewLine);
 
-    // The centre of the drawn circle becomes a camera ray. Moving the glyph
-    // anywhere over the visible meadow therefore changes the actual 3D target.
-    const ndc = normalizedDeviceCoordinates(center, {
+    const marker = new THREE.Group();
+    marker.name = 'FireballAimMarker';
+    const ringMaterial = new THREE.MeshBasicMaterial({
+      color: '#ffe1a3', transparent: true, opacity: .94,
+      side: THREE.DoubleSide, depthWrite: false, toneMapped: false
+    });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(.28, .36, 40), ringMaterial);
+    marker.add(ring);
+    const centre = new THREE.Mesh(
+      new THREE.SphereGeometry(.065, 10, 8),
+      new THREE.MeshBasicMaterial({
+        color: '#ff9a4f', transparent: true, opacity: .95,
+        depthWrite: false, toneMapped: false
+      })
+    );
+    marker.add(centre);
+    marker.visible = false;
+    this.scene.add(marker);
+    this.aimPreviewMarker = marker;
+    this.aimPreviewSegments = segmentCount;
+  }
+
+  hideFireballAimPreview() {
+    if (this.aimPreviewLine) this.aimPreviewLine.visible = false;
+    if (this.aimPreviewMarker) this.aimPreviewMarker.visible = false;
+    this.aimPreviewDirty = false;
+  }
+
+  resolveFireballAim(screenPoint) {
+    const rect = this.canvas.getBoundingClientRect();
+    const maxAimDistance = FIREBALL_TRAJECTORY.speed * FIREBALL_TRAJECTORY.maxDuration * .9;
+    const ndc = normalizedDeviceCoordinates(screenPoint, {
       left: 0, top: 0, width: rect.width, height: rect.height
     });
-    this.camera.updateMatrixWorld(true);
+    if (!ndc || rect.width <= 0 || rect.height <= 0) return null;
+
+    // Ensure moving props and terrain have current world transforms before the raycast.
+    this.scene.updateMatrixWorld(true);
+    this.aimRaycaster.near = 0;
+    this.aimRaycaster.far = maxAimDistance;
     this.aimRaycaster.setFromCamera(new THREE.Vector2(ndc.x, ndc.y), this.camera);
     const ray = this.aimRaycaster.ray;
-    let aimDistance = FIREBALL_TRAJECTORY.speed * FIREBALL_TRAJECTORY.maxDuration * .88;
 
-    // When the ray points down, find where it meets the streamed terrain.
-    // Rays toward the skyline use a bounded forward point instead.
-    if (ray.direction.y < -.035) {
-      let estimate = (this.worldStreamer.getHeightAt(ray.origin.x, ray.origin.z) - ray.origin.y) / ray.direction.y;
-      if (Number.isFinite(estimate) && estimate > 0) {
-        for (let iteration = 0; iteration < 4; iteration++) {
-          const x = ray.origin.x + ray.direction.x * estimate;
-          const z = ray.origin.z + ray.direction.z * estimate;
-          estimate = (this.worldStreamer.getHeightAt(x, z) - ray.origin.y) / ray.direction.y;
+    // Limit terrain raycasts to chunks within Fireball range of the player.
+    const playerX = this.player.position.x;
+    const playerZ = this.player.position.z;
+    const nearbyTerrain = this.worldStreamer.getTerrainMeshes().filter(mesh => {
+      const parts = mesh.name.split('_');
+      if (parts.length !== 3) return true;
+      const chunkX = Number(parts[1]) * 512;
+      const chunkZ = Number(parts[2]) * 512;
+      if (!Number.isFinite(chunkX) || !Number.isFinite(chunkZ)) return true;
+      const nearestX = clamp(playerX, chunkX, chunkX + 512);
+      const nearestZ = clamp(playerZ, chunkZ, chunkZ + 512);
+      return Math.hypot(nearestX - playerX, nearestZ - playerZ) <= maxAimDistance;
+    });
+
+    // Raycast the detailed floor and breakable props. Trees and rocks use
+    // their existing swept-sphere gameplay colliders to keep preview work light.
+    const targets = [
+      ...(this.meadowTerrainMeshes || []),
+      ...nearbyTerrain,
+      ...this.props.filter(prop => !prop.destroyed).map(prop => prop.group)
+    ].filter(object => object?.isObject3D && object.visible !== false);
+    const meshHit = this.aimRaycaster.intersectObjects(targets, true)
+      .find(intersection => intersection.distance > .45 && intersection.distance <= maxAimDistance);
+
+    const rayEnd = ray.origin.clone().addScaledVector(ray.direction, maxAimDistance);
+    const staticColliders = this.obstacles
+      .filter(obstacle => obstacle.fixed && !obstacle.destroyed &&
+        Number.isFinite(obstacle.projectileRadius ?? obstacle.radius))
+      .map(obstacle => ({
+        center: {
+          x: obstacle.x,
+          y: obstacle.projectileCenterY ?? 1.4,
+          z: obstacle.z
+        },
+        radius: obstacle.projectileRadius ?? Math.max(.8, obstacle.radius + .6)
+      }));
+    const streamedColliders = this.worldStreamer
+      .getNearbyProjectileColliders(playerX, playerZ, maxAimDistance)
+      .map(obstacle => ({
+        center: { x: obstacle.x, y: obstacle.centerY, z: obstacle.z },
+        radius: obstacle.radius
+      }));
+    const sphereHit = findNearestSphereHit(
+      ray.origin, rayEnd, [...staticColliders, ...streamedColliders], 0
+    );
+    const sphereDistance = sphereHit ? sphereHit.t * maxAimDistance : Infinity;
+    const useSphereHit = sphereHit && sphereDistance > .45 &&
+      (!meshHit || sphereDistance < meshHit.distance);
+    let aimPoint;
+    let surfaceNormal;
+
+    if (useSphereHit) {
+      aimPoint = new THREE.Vector3(
+        sphereHit.point.x, sphereHit.point.y, sphereHit.point.z
+      );
+      surfaceNormal = new THREE.Vector3(
+        aimPoint.x - sphereHit.collider.center.x,
+        aimPoint.y - sphereHit.collider.center.y,
+        aimPoint.z - sphereHit.collider.center.z
+      ).normalize();
+    } else if (meshHit) {
+      aimPoint = meshHit.point.clone();
+      surfaceNormal = meshHit.face?.normal
+        ? meshHit.face.normal.clone().applyMatrix3(
+            new THREE.Matrix3().getNormalMatrix(meshHit.object.matrixWorld)
+          ).normalize()
+        : ray.direction.clone().negate();
+      if (surfaceNormal.dot(ray.direction) > 0) surfaceNormal.negate();
+    } else if (ray.direction.y < -.01) {
+      // Fallback for procedural ground when no render mesh is under the ray.
+      let distance = (this.worldStreamer.getHeightAt(ray.origin.x, ray.origin.z) - ray.origin.y) / ray.direction.y;
+      if (Number.isFinite(distance) && distance > .1) {
+        for (let iteration = 0; iteration < 7; iteration++) {
+          const x = ray.origin.x + ray.direction.x * distance;
+          const z = ray.origin.z + ray.direction.z * distance;
+          distance = (this.worldStreamer.getHeightAt(x, z) - ray.origin.y) / ray.direction.y;
         }
-        if (Number.isFinite(estimate) && estimate > 0) {
-          aimDistance = THREE.MathUtils.clamp(
-            estimate, 8,
-            FIREBALL_TRAJECTORY.speed * FIREBALL_TRAJECTORY.maxDuration * .88
-          );
-        }
+      }
+      if (Number.isFinite(distance) && distance > .1 && distance <= maxAimDistance) {
+        aimPoint = ray.origin.clone().addScaledVector(ray.direction, distance);
+        aimPoint.y = this.worldStreamer.getHeightAt(aimPoint.x, aimPoint.z);
+        surfaceNormal = new THREE.Vector3(0, 1, 0);
       }
     }
 
-    const aimPoint = ray.origin.clone().addScaledVector(ray.direction, aimDistance);
+    // A ray toward the skyline gets its own forward target, never a fixed
+    // character-facing vector. Thus screen position always changes direction.
+    if (!aimPoint) {
+      aimPoint = ray.origin.clone().addScaledVector(ray.direction, maxAimDistance);
+      surfaceNormal = ray.direction.clone().negate();
+    }
+
     const origin = this.camera.localToWorld(this.staffTipLocal.clone());
-    // Compensate gravity so the ballistic arc reaches the point under the glyph,
-    // rather than falling short of it when the screen ray intersects the ground.
     const launch = ballisticLaunchToTarget(
       origin, aimPoint, FIREBALL_TRAJECTORY.speed,
       FIREBALL_TRAJECTORY.gravity, FIREBALL_TRAJECTORY.maxDuration
     );
+    if (!launch) return null;
+    return { origin, point: aimPoint, normal: surfaceNormal, launch };
+  }
+
+  updateFireballAimPreview() {
+    this.aimPreviewDirty = false;
+    if (this.gesturePoints.length < 8 || !this.aimPreviewLine || !this.aimPreviewMarker) {
+      this.hideFireballAimPreview();
+      return;
+    }
+    const centre = glyphScreenCenter(this.gesturePoints);
+    const aim = centre && this.resolveFireballAim(centre);
+    if (!aim) {
+      this.hideFireballAimPreview();
+      return;
+    }
+
+    const attribute = this.aimPreviewLine.geometry.attributes.position;
+    for (let index = 0; index <= this.aimPreviewSegments; index++) {
+      const elapsed = aim.launch.flightTime * index / this.aimPreviewSegments;
+      const point = ballisticPositionAt(
+        aim.origin, aim.launch.direction, aim.launch.speed,
+        FIREBALL_TRAJECTORY.gravity, elapsed
+      );
+      attribute.setXYZ(index, point.x, point.y, point.z);
+    }
+    attribute.needsUpdate = true;
+    this.aimPreviewLine.geometry.computeBoundingSphere();
+    this.aimPreviewLine.visible = true;
+
+    this.aimPreviewMarker.position.copy(aim.point).addScaledVector(aim.normal, .035);
+    this.aimPreviewMarker.quaternion.setFromUnitVectors(
+      new THREE.Vector3(0, 0, 1), aim.normal
+    );
+    this.aimPreviewMarker.visible = true;
+  }
+
+  launchFireball(glyphPoints = []) {
+    const centre = glyphScreenCenter(glyphPoints);
+    const aim = centre && this.resolveFireballAim(centre);
+    if (!aim) {
+      this.status('Fireball aim unavailable · draw a closed circle over a visible target');
+      return false;
+    }
+    const { origin, launch } = aim;
     if (!launch) {
       this.status('Fireball aim unavailable · try drawing the circle again');
       return false;
@@ -1173,7 +1376,11 @@ class FrogWizardGame {
     }
   }
 
-  updateCamera(realDt){if(this.frogMixer&&!this.firstPersonMode)this.frogMixer.update(realDt*this.timeScale);animateWorld(this,realDt);}
+  updateCamera(realDt){
+    if(this.frogMixer&&!this.firstPersonMode)this.frogMixer.update(realDt*this.timeScale);
+    // Slow the 3D world, not the independent pointer stream or glyph overlay.
+    animateWorld(this,realDt*this.timeScale);
+  }
 
   frame(){
     // Preserve elapsed time on low-refresh devices while keeping simulation
@@ -1197,6 +1404,16 @@ class FrogWizardGame {
       this.spellVFX.update(dt);
     }
     this.updateCamera(frameDelta);
+    this.renderGlyphStroke();
+    const previewNow = performance.now();
+    if (
+      this.gesturePointer !== null &&
+      this.aimPreviewDirty &&
+      previewNow - this.aimPreviewLastUpdate >= 33
+    ) {
+      this.aimPreviewLastUpdate = previewNow;
+      this.updateFireballAimPreview();
+    }
     this.worldHudElapsed+=frameDelta;
     if(this.worldHudElapsed>=.2){this.worldHudElapsed=0;this.updateWorldReadout();}
     this.renderer.render(this.scene,this.camera);
@@ -1212,9 +1429,19 @@ class FrogWizardGame {
     this.renderer.setAnimationLoop(null);
     this.resizeObserver.disconnect();
     this.clock.dispose();
+    if (this.glyphClearTimer !== null) window.clearTimeout(this.glyphClearTimer);
     this.glowTexture.dispose();
     this.spellVFX.dispose();
     if(this.firstPersonRig){this.camera.remove(this.firstPersonRig);disposeObjectTree(this.firstPersonRig);}
+    if(this.aimPreviewLine){
+      this.scene.remove(this.aimPreviewLine);
+      this.aimPreviewLine.geometry.dispose();
+      this.aimPreviewLine.material.dispose();
+    }
+    if(this.aimPreviewMarker){
+      this.scene.remove(this.aimPreviewMarker);
+      disposeObjectTree(this.aimPreviewMarker);
+    }
     this.clearGlyphDrawing();
     this.worldStreamer?.dispose();
     if(this.frogRoot)disposeObjectTree(this.frogRoot);

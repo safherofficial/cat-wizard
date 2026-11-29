@@ -1,17 +1,62 @@
 const finitePoint = point => point && Number.isFinite(point.x) && Number.isFinite(point.y);
 
-export function glyphScreenCenter(points) {
-  if (!Array.isArray(points) || points.length < 3) return null;
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+function cleanStroke(points) {
+  if (!Array.isArray(points)) return [];
+  const clean = [];
   for (const point of points) {
     if (!finitePoint(point)) continue;
-    minX = Math.min(minX, point.x);
-    minY = Math.min(minY, point.y);
-    maxX = Math.max(maxX, point.x);
-    maxY = Math.max(maxY, point.y);
+    const previous = clean.at(-1);
+    if (!previous || Math.hypot(point.x - previous.x, point.y - previous.y) > 0.05) {
+      clean.push({ x: point.x, y: point.y });
+    }
   }
-  if (![minX, minY, maxX, maxY].every(Number.isFinite) || maxX - minX < 1 || maxY - minY < 1) return null;
-  return { x: (minX + maxX) * .5, y: (minY + maxY) * .5 };
+  return clean;
+}
+
+// Resample by distance travelled before finding the centre. This prevents
+// faster sections of the hand-drawn circle from biasing its aim point.
+export function glyphScreenCenter(points, sampleCount = 72) {
+  const clean = cleanStroke(points);
+  if (clean.length < 3 || !Number.isInteger(sampleCount) || sampleCount < 8) return null;
+
+  const cumulative = new Array(clean.length).fill(0);
+  for (let index = 1; index < clean.length; index++) {
+    const previous = clean[index - 1], current = clean[index];
+    cumulative[index] = cumulative[index - 1] + Math.hypot(
+      current.x - previous.x, current.y - previous.y
+    );
+  }
+  const openLength = cumulative.at(-1);
+  if (!Number.isFinite(openLength) || openLength < 12) return null;
+  const first = clean[0], last = clean.at(-1);
+  const closingLength = Math.hypot(first.x - last.x, first.y - last.y);
+  const isClosed = closingLength <= Math.max(14, openLength * 0.13);
+  // Wait until the circle is nearly closed before revealing an aim point.
+  // Partial arcs have a drifting centroid and would make the preview misleading.
+  if (!isClosed) return null;
+  const totalLength = openLength + closingLength;
+
+  let segment = 1, sumX = 0, sumY = 0;
+  for (let index = 0; index < sampleCount; index++) {
+    const distance = totalLength * index / sampleCount;
+    let x, y;
+    if (isClosed && distance > openLength) {
+      const t = closingLength <= 1e-8 ? 0 : (distance - openLength) / closingLength;
+      x = last.x + (first.x - last.x) * t;
+      y = last.y + (first.y - last.y) * t;
+    } else {
+      while (segment < cumulative.length - 1 && cumulative[segment] < distance) segment++;
+      const startDistance = cumulative[segment - 1];
+      const segmentLength = cumulative[segment] - startDistance;
+      const t = segmentLength <= 1e-8 ? 0 : (distance - startDistance) / segmentLength;
+      const a = clean[segment - 1], b = clean[segment];
+      x = a.x + (b.x - a.x) * t;
+      y = a.y + (b.y - a.y) * t;
+    }
+    sumX += x;
+    sumY += y;
+  }
+  return { x: sumX / sampleCount, y: sumY / sampleCount };
 }
 
 export function normalizedDeviceCoordinates(point, viewport) {
@@ -34,6 +79,7 @@ export function directionToTarget(origin, target) {
   if (!Number.isFinite(length) || length < 1e-6) return null;
   return { x: x / length, y: y / length, z: z / length };
 }
+
 export function ballisticLaunchToTarget(origin, target, referenceSpeed, gravity, maxFlightTime = 3.4) {
   if (!origin || !target ||
       ![origin.x, origin.y, origin.z, target.x, target.y, target.z,
@@ -46,9 +92,11 @@ export function ballisticLaunchToTarget(origin, target, referenceSpeed, gravity,
   const distance = Math.hypot(dx, dy, dz);
   if (!Number.isFinite(distance) || distance < 1e-4) return null;
 
-  const flightTime = Math.min(distance / referenceSpeed, maxFlightTime);
+  // Minimum airtime keeps close-range casts readable instead of teleporting.
+  const minimumFlightTime = Math.min(0.24, maxFlightTime);
+  const flightTime = Math.min(Math.max(distance / referenceSpeed, minimumFlightTime), maxFlightTime);
   const vx = dx / flightTime;
-  const vy = dy / flightTime + .5 * gravity * flightTime;
+  const vy = dy / flightTime + 0.5 * gravity * flightTime;
   const vz = dz / flightTime;
   const speed = Math.hypot(vx, vy, vz);
   if (!Number.isFinite(speed) || speed < 1e-4) return null;
