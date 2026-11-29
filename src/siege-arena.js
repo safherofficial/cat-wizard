@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { SIEGE_RULES } from './siege-rules.js';
 import { buildFallbackSiegeCrowd } from './siege-soldiers.js';
 
-export const SIEGE_CAMERA_FOV = 52;
+export const SIEGE_CAMERA_FOV = 68;
 export const SIEGE_CAMERA_PITCH = 0.94;
-export const SIEGE_CAMERA_YAW = 0.18;
+export const SIEGE_CAMERA_YAW = 0.232;
 export const SIEGE_PLAYER_START = Object.freeze({ x: 20, z: -10 });
 export const SIEGE_PLAYER_MOVEMENT_RADIUS = 4.2;
 export const SIEGE_HERO_HILL = Object.freeze({ x: 20, z: 0, rise: 3.2, radiusX: 8, radiusZ: 12 });
@@ -192,7 +192,7 @@ function createTroop(game, faction, role, index, x, z) {
   };
 }
 
-function formation(game, faction, role, count, columns, centerX, centerZ, spacingX, spacingZ, materials, startIndex) {
+function formation(game, faction, role, count, columns, centerX, centerZ, spacingX, spacingZ, startIndex) {
   const units = [];
   const rows = Math.ceil(count / columns);
   for (let index = 0; index < count; index++) {
@@ -470,21 +470,21 @@ export function buildSiegeArena(game) {
   // The blue force is deliberately half the size of the defending army.
   // Three broad battalion lines make the numerical disadvantage readable
   // from the overlook without filling the valley with individual draw calls.
-  attackers.push(...formation(game, 'attacker', 'infantry', 40, 10, -22, -50, 1.55, 1.38, null, 0));
-  attackers.push(...formation(game, 'attacker', 'infantry', 40, 10, 22, -50, 1.55, 1.38, null, 40));
-  attackers.push(...formation(game, 'attacker', 'spearman', 20, 5, -29, -59, 1.5, 1.38, null, 80));
-  attackers.push(...formation(game, 'attacker', 'spearman', 20, 5, 29, -59, 1.5, 1.38, null, 100));
-  attackers.push(...formation(game, 'attacker', 'archer', 20, 5, -29, -66, 1.55, 1.42, null, 120));
-  attackers.push(...formation(game, 'attacker', 'archer', 20, 5, 29, -66, 1.55, 1.55, null, 140));
+  attackers.push(...formation(game, 'attacker', 'infantry', 40, 10, -18, -50, 1.55, 1.38, 0));
+  attackers.push(...formation(game, 'attacker', 'infantry', 40, 10, 18, -50, 1.55, 1.38, 40));
+  attackers.push(...formation(game, 'attacker', 'spearman', 20, 5, -20, -59, 1.5, 1.38, 80));
+  attackers.push(...formation(game, 'attacker', 'spearman', 20, 5, 20, -59, 1.5, 1.38, 100));
+  attackers.push(...formation(game, 'attacker', 'archer', 20, 5, -20, -66, 1.55, 1.42, 120));
+  attackers.push(...formation(game, 'attacker', 'archer', 20, 5, 20, -66, 1.55, 1.42, 140));
 
-  defenders.push(...formation(game, 'defender', 'infantry', 40, 10, -36, -77, 1.5, 1.35, null, 0));
-  defenders.push(...formation(game, 'defender', 'infantry', 40, 10, -12, -77, 1.5, 1.35, null, 40));
-  defenders.push(...formation(game, 'defender', 'infantry', 40, 10, 12, -77, 1.5, 1.35, null, 80));
-  defenders.push(...formation(game, 'defender', 'infantry', 40, 10, 36, -77, 1.5, 1.35, null, 120));
-  defenders.push(...formation(game, 'defender', 'spearman', 40, 10, -25, -87, 1.5, 1.38, null, 160));
-  defenders.push(...formation(game, 'defender', 'spearman', 40, 10, 25, -87, 1.5, 1.38, null, 200));
-  defenders.push(...formation(game, 'defender', 'archer', 40, 10, -25, -96, 1.55, 1.42, null, 240));
-  defenders.push(...formation(game, 'defender', 'archer', 40, 10, 25, -96, 1.55, 1.42, null, 280));
+  defenders.push(...formation(game, 'defender', 'infantry', 40, 10, -33, -77, 1.5, 1.35, null, 0));
+  defenders.push(...formation(game, 'defender', 'infantry', 40, 10, -11, -77, 1.5, 1.35, null, 40));
+  defenders.push(...formation(game, 'defender', 'infantry', 40, 10, 11, -77, 1.5, 1.35, null, 80));
+  defenders.push(...formation(game, 'defender', 'infantry', 40, 10, 33, -77, 1.5, 1.35, null, 120));
+  defenders.push(...formation(game, 'defender', 'spearman', 40, 10, -23, -87, 1.5, 1.38, null, 160));
+  defenders.push(...formation(game, 'defender', 'spearman', 40, 10, 23, -87, 1.5, 1.38, null, 200));
+  defenders.push(...formation(game, 'defender', 'archer', 40, 10, -23, -96, 1.55, 1.42, null, 240));
+  defenders.push(...formation(game, 'defender', 'archer', 40, 10, 23, -96, 1.55, 1.42, null, 280));
 
   const defenseAssets = [
     buildArcherTower(game, -49, -77.5, 'left'),
@@ -503,6 +503,7 @@ export function buildSiegeArena(game) {
     retreatTargetZ: 16,
     resultAge: 0
   };
+  game.siege.fallbackCrowd = buildFallbackSiegeCrowd(THREE, game.scene, attackers, defenders);
 
   return {
     terrain,
@@ -513,5 +514,4 @@ export function buildSiegeArena(game) {
     castleAnchor: { x: 0, z: -112, y: siegeTerrainHeightAt(0, -112) },
     counts: { attackers: attackers.length, defenders: defenders.length, defenseValue: SIEGE_RULES.initialDefenseValue }
   };
-  game.siege.fallbackCrowd = buildFallbackSiegeCrowd(THREE, game.scene, attackers, defenders);
 }
