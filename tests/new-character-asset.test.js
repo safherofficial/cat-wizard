@@ -253,12 +253,12 @@ test('Book hand fingers keep a curled grip in all five animation clips', () => {
       const deviation = Math.max(...rotations.map(rotation =>
         quaternionAngleDegrees(rotation, restRotation)
       ));
-      if (deviation > 10) curledCount += 1;
+      if (deviation > 40) curledCount += 1;
     }
 
     assert.ok(
       curledCount >= 4,
-      clipName + ' must keep at least four book-hand fingers curled (got ' + curledCount + ')'
+      clipName + ' must keep at least four book-hand fingers firmly flexed around the book (got ' + curledCount + ')'
     );
   }
 });
