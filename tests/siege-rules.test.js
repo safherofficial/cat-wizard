@@ -18,10 +18,10 @@ function sampleSiege() {
     attackers: units(160, 'attacker'),
     defenders: units(320, 'defender'),
     defenseAssets: [
-      { defenseValue: 2, destroyed: false },
-      { defenseValue: 2, destroyed: false },
-      { defenseValue: 3, destroyed: false },
-      { defenseValue: 2, destroyed: false }
+      { defenseValue: 6, destroyed: false },
+      { defenseValue: 6, destroyed: false },
+      { defenseValue: 9, destroyed: false },
+      { defenseValue: 6, destroyed: false }
     ]
   };
 }
