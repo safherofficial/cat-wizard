@@ -24,6 +24,7 @@ test('the siege arena fields 160 blue soldiers against 1,000 red soldiers in den
 
   assert.equal(arena.attackers.length, 160);
   assert.equal(arena.defenders.length, 1000);
+  assert.equal(arena.defenders.length, SIEGE_RULES.initialDefenders);
   assert.equal(arena.defenseAssets.length, 4);
   assert.equal(arena.counts.defenseValue, 27);
   assert.equal(arena.defenders.filter(unit => unit.role === 'infantry').length, 500);
