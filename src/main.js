@@ -90,6 +90,11 @@ class FrogWizardGame {
     this.debris = [];
     this.gesturePointer = null;
     this.gesturePoints = [];
+    this.glyphStrokeDirty = false;
+    this.gestureCanvasRatio = 1;
+    this.aimPreviewDirty = false;
+    this.aimPreviewLine = null;
+    this.aimPreviewMarker = null;
     this.cameraPointer = null;
     this.cameraLastPointer = null;
     this.movePointer = null;
@@ -107,6 +112,7 @@ class FrogWizardGame {
     this.worldStreamer = new WorldStreamer(this.scene);
     this.buildPlayer();
     this.buildFirstPersonGear();
+    this.buildFireballAimPreview();
     this.worldStreamer.update(this.player.position.x,this.player.position.z);
     this.player.position.y=this.worldStreamer.getHeightAt(this.player.position.x,this.player.position.z)+.09;
     this.worldHudElapsed=0;
