@@ -204,7 +204,7 @@ test('Book is attached directly to the hand opposite the Staff', () => {
     for (const childIndex of node.children || []) parents.set(childIndex, parentIndex);
   });
   const staffParentName = nodes[parents.get(staffIndex)]?.name || '';
-  const staffSide = staffParentName.match(/^hand\\.([LR])$/i)?.[1];
+  const staffSide = staffParentName.match(/^hand\.([LR])$/i)?.[1];
   assert.ok(staffSide, 'Staff must be attached to a valid hand bone (parent: ' + (staffParentName || 'none') + ')');
 
   const freeSide = staffSide === 'L' ? 'R' : 'L';
@@ -229,7 +229,7 @@ test('Book hand fingers keep a curled grip in all five animation clips', () => {
 
   const staffIndex = nodes.findIndex(node => node.name === 'Staff');
   const staffParentName = nodes[parents.get(staffIndex)]?.name || '';
-  const staffSide = staffParentName.match(/^hand\\.([LR])$/i)?.[1];
+  const staffSide = staffParentName.match(/^hand\.([LR])$/i)?.[1];
   assert.ok(staffSide, 'Staff hand side must be identifiable (parent: ' + (staffParentName || 'none') + ')');
   const bookSide = staffSide === 'L' ? 'R' : 'L';
   const fingerNames = ['001', '003', '005', '007'];
