@@ -67,5 +67,7 @@ export const FIREBALL_TRAIL_PRESET = Object.freeze({
   life: Object.freeze([.2, .46]),
   speed: Object.freeze([.25, 1.35]),
   size: Object.freeze([.1, .23]),
-  colors: Object.freeze(['#fff1ae', '#ff9b43', '#ff532d'])
+  colors: Object.freeze(['#fff1ae', '#ff9b43', '#ff532d']),
+  force: Object.freeze([0, .55, 0]),
+  turbulence: true
 });

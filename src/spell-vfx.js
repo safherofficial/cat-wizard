@@ -120,7 +120,7 @@ export class SpellVFX {
 
     const system = new ParticleSystem({
       autoDestroy: true,
-      looping: trail || preset.mode === 'orbit',
+      looping: trail,
       duration: trail ? preset.duration : (preset.duration || .045),
       shape,
       startLife: new IntervalValue(preset.life[0], preset.life[1]),
