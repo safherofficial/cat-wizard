@@ -14,7 +14,7 @@ test('the battlefield climbs from the valley floor to a mountain overlook', () =
   assert.ok(castleFloor < 3);
 });
 
-test('the siege arena builds 22 allied soldiers, 32 defenders and nine defence points', () => {
+test('the siege arena fields a huge 160-versus-320 army with fortified enemy lines', () => {
   const game = {
     scene: new THREE.Scene(),
     props: [],
@@ -22,10 +22,15 @@ test('the siege arena builds 22 allied soldiers, 32 defenders and nine defence p
   };
   const arena = buildSiegeArena(game);
 
-  assert.equal(arena.attackers.length, 22);
-  assert.equal(arena.defenders.length, 32);
+  assert.equal(arena.attackers.length, 160);
+  assert.equal(arena.defenders.length, 320);
   assert.equal(arena.defenseAssets.length, 4);
-  assert.equal(arena.counts.defenseValue, 9);
+  assert.equal(arena.counts.defenseValue, 27);
+  assert.equal(arena.attackers.length * 2, arena.defenders.length);
+  assert.equal(game.siege.fallbackCrowd.parent, game.scene);
+  assert.equal(game.scene.getObjectByName('SiegeFallbackInstancedCrowd'), game.siege.fallbackCrowd);
+  assert.ok([...arena.attackers, ...arena.defenders].every(unit => unit.group.children.length === 0),
+    'the mass ranks must stay as light logical transforms before soldier-model loading');
   assert.equal(game.siege.attackers, arena.attackers);
   assert.equal(game.siege.defenders, arena.defenders);
   assert.equal(game.siege.defenseAssets, arena.defenseAssets);
@@ -59,8 +64,8 @@ test('the default wizard view is tilted down over the valley from the mountain r
   assert.ok(cameraViewPitch > THREE.MathUtils.degToRad(-30));
   assert.equal(SIEGE_PLAYER_START.x, 20);
   assert.equal(SIEGE_PLAYER_START.z, -10);
-  assert.ok(SIEGE_CAMERA_YAW > 0.27 && SIEGE_CAMERA_YAW < 0.30);
-  assert.equal(SIEGE_CAMERA_FOV, 38);
+  assert.ok(SIEGE_CAMERA_YAW > 0.21 && SIEGE_CAMERA_YAW < 0.25);
+  assert.equal(SIEGE_CAMERA_FOV, 68);
 });
 
 
@@ -142,7 +147,7 @@ test('terrain line of sight from the hill crest clears armies and castle silhoue
     }
     return minimum;
   });
-  assert.equal(clearances.length,61);
+  assert.equal(clearances.length, 487);
   assert.ok(clearances.every(clearance=>clearance>0.5),'foreground ridge must not hide any army or castle silhouette');
 });
 
@@ -163,7 +168,7 @@ test('the battlefield has dusty earth and clear blue/red faction standards', () 
 test('the four defensive assets carry the intended tactical values', () => {
   const game = { scene: new THREE.Scene(), props: [], obstacles: [] };
   const arena = buildSiegeArena(game);
-  assert.deepEqual(arena.defenseAssets.map(asset => asset.defenseValue), [2, 2, 3, 2]);
+  assert.deepEqual(arena.defenseAssets.map(asset => asset.defenseValue), [6, 6, 9, 6]);
   assert.ok(arena.defenseAssets.every(asset => asset.hp > 0 && asset.collisionEntries.length === 1));
   assert.ok(arena.defenseAssets.every(asset => asset.collisionEntries[0].target === asset));
 });
