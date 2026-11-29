@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { SpellVFX } from './spell-vfx.js';
 import { clone as cloneSkinnedModel } from 'three/addons/utils/SkeletonUtils.js';
 import { buildLighting as buildArtLighting, animateWorld } from './world-art.js';
-import { buildSiegeArena, siegeTerrainHeightAt, SIEGE_CAMERA_PITCH, SIEGE_PLAYER_START, SIEGE_PLAYER_MOVEMENT_RADIUS, SIEGE_OVERLOOK_FLOOR_HEIGHT, constrainWizardToOverlook } from './siege-arena.js';
+import { buildSiegeArena, siegeTerrainHeightAt, SIEGE_CAMERA_FOV, SIEGE_CAMERA_PITCH, SIEGE_CAMERA_YAW, SIEGE_PLAYER_START, SIEGE_PLAYER_MOVEMENT_RADIUS, SIEGE_HERO_HILL, constrainWizardToOverlook } from './siege-arena.js';
 import { SIEGE_RULES, applySiegeBlast, countLiving, evaluateSiege, remainingDefenseValue } from './siege-rules.js';
 import { recognizeGesture } from './gesture.js';
 import { FIREBALL_TRAJECTORY, ballisticPositionAt, findNearestSphereHit } from './fireball-trajectory.js';
@@ -59,14 +59,14 @@ class FrogWizardGame {
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#83d1ed');
     this.scene.fog = new THREE.Fog('#b9e2e8',420,980);
-    this.camera = new THREE.PerspectiveCamera(52,1,.08,840);
+    this.camera = new THREE.PerspectiveCamera(SIEGE_CAMERA_FOV,1,.08,840);
     this.camera.rotation.order = 'YXZ';
     this.scene.add(this.camera);
     this.cameraLook = new THREE.Vector3(0,0,-2);
     this.firstPersonMode = true;
     this.aimRaycaster = new THREE.Raycaster();
     // Start pitched down from the mountain ridge toward the valley formations.
-    this.cameraYaw = 0;
+    this.cameraYaw = SIEGE_CAMERA_YAW;
     this.cameraPitch = SIEGE_CAMERA_PITCH;
     this.cameraDistance = Math.hypot(6.05,10.25);
     this.cameraPointer = null;
@@ -132,7 +132,7 @@ class FrogWizardGame {
     this.buildFirstPersonGear();
     this.buildFireballAimPreview();
     this.worldStreamer.update(this.player.position.x,this.player.position.z);
-    this.player.position.y=this.worldStreamer.getHeightAt(this.player.position.x,this.player.position.z)+(this.siege ? SIEGE_OVERLOOK_FLOOR_HEIGHT : 0)+.09;
+    this.player.position.y=this.worldStreamer.getHeightAt(this.player.position.x,this.player.position.z)+.09;
     this.worldHudElapsed=0;
     this.bindInput();
     this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -265,7 +265,8 @@ class FrogWizardGame {
 
     // Staff held in the lower-right of the view; its crystal is the launch point.
     const staff = new THREE.Group();
-    staff.position.set(.52, -1.23, -1.42);
+    staff.position.set(.78, -1.45, -1.5);
+    staff.scale.setScalar(0.82);
     staff.rotation.z = .19;
     staff.rotation.x = -.035;
     rig.add(staff);
@@ -295,12 +296,14 @@ class FrogWizardGame {
     tipSigil.position.set(0, .19, 0);
     crown.add(tipSigil);
     this.staffTipLocal = new THREE.Vector3(0, 1.56, 0)
+      .multiply(staff.scale)
       .applyEuler(staff.rotation)
       .add(staff.position);
 
     // Open spellbook held in the lower-left, kept below the aiming area.
     const book = new THREE.Group();
-    book.position.set(-.43, -.40, -1.22);
+    book.position.set(-.52, -.53, -1.28);
+    book.scale.setScalar(0.82);
     book.rotation.set(-.28, .04, .1);
     rig.add(book);
     const cover = new THREE.Mesh(new THREE.BoxGeometry(.78, .54, .055), leather);
@@ -336,6 +339,11 @@ class FrogWizardGame {
       object.castShadow = false;
       object.receiveShadow = false;
     });
+
+    // Keep the first-person gear secondary to the battlefield on the tighter lens.
+    const gearScale = 0.62;
+    rig.scale.setScalar(gearScale);
+    this.staffTipLocal.multiplyScalar(gearScale);
   }
 
   loadMainCharacterModel() {
@@ -918,17 +926,18 @@ class FrogWizardGame {
       if (surfaceNormal.dot(ray.direction) > 0) surfaceNormal.negate();
     } else if (ray.direction.y < -.01) {
       // Fallback for procedural ground when no render mesh is under the ray.
-      let distance = (this.worldStreamer.getHeightAt(ray.origin.x, ray.origin.z) - ray.origin.y) / ray.direction.y;
+      const groundHeightAt = (x, z) => this.siege ? siegeTerrainHeightAt(x, z) : this.worldStreamer.getHeightAt(x, z);
+      let distance = (groundHeightAt(ray.origin.x, ray.origin.z) - ray.origin.y) / ray.direction.y;
       if (Number.isFinite(distance) && distance > .1) {
         for (let iteration = 0; iteration < 7; iteration++) {
           const x = ray.origin.x + ray.direction.x * distance;
           const z = ray.origin.z + ray.direction.z * distance;
-          distance = (this.worldStreamer.getHeightAt(x, z) - ray.origin.y) / ray.direction.y;
+          distance = (groundHeightAt(x, z) - ray.origin.y) / ray.direction.y;
         }
       }
       if (Number.isFinite(distance) && distance > .1 && distance <= maxAimDistance) {
         aimPoint = ray.origin.clone().addScaledVector(ray.direction, distance);
-        aimPoint.y = this.worldStreamer.getHeightAt(aimPoint.x, aimPoint.z);
+        aimPoint.y = groundHeightAt(aimPoint.x, aimPoint.z);
         surfaceNormal = new THREE.Vector3(0, 1, 0);
       }
     }
@@ -1465,7 +1474,7 @@ class FrogWizardGame {
       this.player.position.z*=scale;
     }
     this.worldStreamer.update(this.player.position.x,this.player.position.z);
-    this.player.position.y=this.worldStreamer.getHeightAt(this.player.position.x,this.player.position.z)+(this.siege ? SIEGE_OVERLOOK_FLOOR_HEIGHT : 0)+.09;
+    this.player.position.y=this.worldStreamer.getHeightAt(this.player.position.x,this.player.position.z)+.09;
     if (this.characterRoot && !this.firstPersonMode) {
       const moving = this.playerMove.length() > .24;
       if (moving) this.characterRoot.rotation.y = Math.atan2(this.playerMove.x, this.playerMove.y);
@@ -1634,7 +1643,7 @@ class FrogWizardGame {
       const delta = targetZ - unit.group.position.z;
       if (Math.abs(delta) > .12) {
         unit.group.position.z += Math.sign(delta) * Math.min(Math.abs(delta), dt * 2.8);
-        unit.group.position.y = this.worldStreamer.getHeightAt(unit.group.position.x, unit.group.position.z);
+        unit.group.position.y = siegeTerrainHeightAt(unit.group.position.x, unit.group.position.z);
         unit.group.rotation.y = delta < 0 ? 0 : Math.PI;
       }
     }
@@ -1720,17 +1729,26 @@ function boot(){
     window.__CAT_WIZARD_DEBUG__ = () => ({
       player: {
         x: game.player.position.x,
+        y: game.player.position.y,
         z: game.player.position.z,
         animation: game.frogCurrentName,
         character: game.characterRoot?.name || null,
         model: game.frogModel?.name || 'NewWizardLoadingPlaceholder'
       },
-      camera: { yaw: game.cameraYaw, pitch: game.cameraPitch, orbiting: game.cameraPointer !== null },
+      camera: {
+        yaw: game.cameraYaw,
+        pitch: game.cameraPitch,
+        fov: game.camera.fov,
+        position: { x: game.camera.position.x, y: game.camera.position.y, z: game.camera.position.z },
+        orbiting: game.cameraPointer !== null
+      },
       overlook: game.siege ? {
         name: game.siegeOverlook?.name || null,
         start: { ...SIEGE_PLAYER_START },
         playerMovementRadius: SIEGE_PLAYER_MOVEMENT_RADIUS,
-        platformHeight: SIEGE_OVERLOOK_FLOOR_HEIGHT,
+        hillRise: SIEGE_HERO_HILL.rise,
+        terrainHeight: siegeTerrainHeightAt(game.player.position.x, game.player.position.z),
+        cameraAboveGround: game.camera.position.y - siegeTerrainHeightAt(game.player.position.x, game.player.position.z),
         playerDistance: Math.hypot(game.player.position.x - SIEGE_PLAYER_START.x, game.player.position.z - SIEGE_PLAYER_START.z)
       } : null,
       props: { destroyed: game.propsDestroyed, total: game.props.length },
