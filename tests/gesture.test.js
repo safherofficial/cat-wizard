@@ -55,3 +55,30 @@ test('recognition ignores invalid and duplicate pointer samples', () => {
   assert.equal(recognizeGesture(noisyInput)?.spell, 'Fireball');
   assert.equal(recognizeGesture([{ x: 1, y: 1 }, null, { x: 2, y: 2 }]), null);
 });
+
+test('closed glyphs can start at any point around the shape', () => {
+  for (const name of ['Frost', 'Chaos']) {
+    const points = samples[name];
+    const unique = points.slice(0, -1);
+    for (const offset of [1, 2, Math.floor(unique.length / 2), unique.length - 2]) {
+      const rotated = [
+        ...unique.slice(offset),
+        ...unique.slice(0, offset),
+        unique[offset]
+      ];
+      assert.equal(
+        recognizeGesture(rotated)?.spell,
+        name,
+        name + ' should recognize a loop started at point ' + offset
+      );
+    }
+  }
+});
+
+test('closed glyphs tolerate a small mouse release gap but reject an unfinished loop', () => {
+  const almostClosed = samples.Fireball.slice(0, 60);
+  assert.equal(recognizeGesture(almostClosed)?.spell, 'Fireball');
+
+  const unfinished = samples.Fireball.slice(0, 56);
+  assert.notEqual(recognizeGesture(unfinished)?.spell, 'Fireball');
+});
