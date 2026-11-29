@@ -1640,7 +1640,8 @@ class FrogWizardGame {
       const frequency = moving ? 8.5 : 2.4;
       const amount = moving ? 0.032 : 0.012;
       const motion = this.worldTime * frequency + phase;
-      unit.visual.position.y = Math.sin(motion) * amount;
+      const pivotHeight = unit.visual.userData?.siegePivotHeight ?? 0;
+      unit.visual.position.y = pivotHeight + Math.sin(motion) * amount;
       unit.visual.rotation.z = Math.sin(motion * 0.5) * (moving ? 0.018 : 0.006);
     }
 
