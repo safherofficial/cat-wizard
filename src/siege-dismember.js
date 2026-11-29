@@ -96,6 +96,9 @@ export function createSiegeSoldierFragments(THREE, unit, damage, impact) {
     for (const part of chunk.parts) partToChunk.set(part, chunk.id);
   }
 
+  // Refresh the complete hierarchy first: updating only the visual child can
+  // leave a stale parent matrix when the soldier group moved earlier this frame.
+  unit.group?.updateMatrixWorld?.(true);
   root.updateMatrixWorld(true);
   const chunks = new Map(layout.chunks.map(chunk => [chunk.id, {
     entries: [],
