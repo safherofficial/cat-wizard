@@ -38,8 +38,11 @@ test('the castle registers separately targetable and destructible sections', () 
       Number.isFinite(entry.x) &&
       Number.isFinite(entry.z) &&
       Number.isFinite(entry.projectileCenterY) &&
-      entry.projectileRadius > 0
+      Number.isFinite(entry.radius) &&
+      entry.playerCollision !== entry.projectileCollision
     ));
+    assert.ok(part.collisionEntries.some(entry => entry.playerCollision));
+    assert.ok(part.collisionEntries.some(entry => entry.projectileCollision));
   }
 });
 
