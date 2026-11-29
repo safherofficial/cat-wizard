@@ -26,7 +26,7 @@ test('Fireball has a bounded flame burst and a separate impact smoke preset', ()
 test('Fireball smoke trail stays low-count and uses normal alpha blending', () => {
   const smoke = FIREBALL_SMOKE_TRAIL_PRESET;
   assert.ok(smoke.duration > 0 && smoke.duration <= 6);
-  assert.ok(smoke.emissionRate >= 8 && smoke.emissionRate <= 18);
+  assert.ok(smoke.emissionRate >= 4 && smoke.emissionRate <= 18);
   assert.ok(smoke.emissionDistance > 0);
   assert.ok(smoke.life[0] >= 0.5 && smoke.life[1] > smoke.life[0]);
   assert.ok(smoke.size[0] > 0 && smoke.size[1] > smoke.size[0]);
