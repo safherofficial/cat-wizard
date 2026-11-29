@@ -31,7 +31,10 @@ export function glyphScreenCenter(points, sampleCount = 72) {
   const first = clean[0], last = clean.at(-1);
   const closingLength = Math.hypot(first.x - last.x, first.y - last.y);
   const isClosed = closingLength <= Math.max(14, openLength * 0.13);
-  const totalLength = openLength + (isClosed ? closingLength : 0);
+  // Wait until the circle is nearly closed before revealing an aim point.
+  // Partial arcs have a drifting centroid and would make the preview misleading.
+  if (!isClosed) return null;
+  const totalLength = openLength + closingLength;
 
   let segment = 1, sumX = 0, sumY = 0;
   for (let index = 0; index < sampleCount; index++) {
