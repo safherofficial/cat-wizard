@@ -14,6 +14,7 @@ import { FIREBALL_BURN, advanceFireBurnState, createFireBurnState, findFireSprea
 import { cameraRelativeMovement } from './camera-controls.js';
 import { disableSkinnedMeshFrustumCulling, forceOpaqueCharacterMaterials } from './character-rendering.js';
 import { replaceSiegeTroopsWithSoldierModel } from './siege-soldiers.js';
+import { createSiegeRagdoll, stepSiegeRagdoll } from './siege-ragdoll.js';
 import { WorldStreamer, WORLD_RADIUS_METERS } from './world-stream.js';
 import { buildDestructibleCastle } from './castle.js';
 import './style.css';
@@ -1161,6 +1162,7 @@ class FrogWizardGame {
     if (this.siege) {
       const killed = applySiegeBlast(this.siege, point, blastRadius, directTarget);
       killed.forEach(unit => {
+        unit.ragdoll = createSiegeRagdoll(unit, point, blastRadius, directTarget);
         const color = unit.faction === 'defender' ? '#f07848' : '#f2d18a';
         this.burst(new THREE.Vector3(unit.group.position.x, unit.group.position.y + .9, unit.group.position.z), color, 3, .42);
       });
@@ -1627,7 +1629,13 @@ class FrogWizardGame {
     if (!this.siege) return;
     const moving = Boolean(this.siege.outcome);
     for (const unit of [...this.siege.attackers, ...this.siege.defenders]) {
-      if (!unit.alive || !unit.visual) continue;
+      if (!unit.alive) {
+        if (unit.ragdoll && !unit.ragdoll.settled) {
+          stepSiegeRagdoll(unit, unit.ragdoll, dt, siegeTerrainHeightAt);
+        }
+        continue;
+      }
+      if (!unit.visual) continue;
       const phase = unit.animationPhase || 0;
       const frequency = moving ? 8.5 : 2.4;
       const amount = moving ? 0.032 : 0.012;
