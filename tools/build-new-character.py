@@ -218,6 +218,7 @@ def add_action_track(obj, action, name, end_frame):
     strip.blend_type = "REPLACE"
     strip.extrapolation = "NOTHING"
     animation_data.action = None
+    return track
 
 
 def build_animation(armature, root, name, fps, frames):
@@ -226,6 +227,10 @@ def build_animation(armature, root, name, fps, frames):
     scene.render.fps = fps
     scene.frame_start = 1
     scene.frame_end = frame_end
+    for obj in (armature, root):
+        if obj.animation_data:
+            for existing_track in obj.animation_data.nla_tracks:
+                existing_track.mute = True
 
     arm_action = bpy.data.actions.new(name=f"{name}_Rig")
     root_action = bpy.data.actions.new(name=f"{name}_Root")
@@ -245,8 +250,12 @@ def build_animation(armature, root, name, fps, frames):
         )
         root.keyframe_insert(data_path="location", frame=frame, group="CharacterRoot")
 
-    add_action_track(armature, arm_action, name, frame_end)
-    add_action_track(root, root_action, name, frame_end)
+    armature_track = add_action_track(armature, arm_action, name, frame_end)
+    root_track = add_action_track(root, root_action, name, frame_end)
+    # Keep actions isolated while authoring subsequent clips. The exporter
+    # will combine matching track names from the root and skeleton per clip.
+    armature_track.mute = True
+    root_track.mute = True
     scene.frame_set(1)
     return frame_end
 
@@ -299,6 +308,9 @@ def build_animation_library(armature, root):
     reset_pose(armature)
     root.location.z = 0
     bpy.context.scene.frame_set(1)
+    for obj in (armature, root):
+        for track in obj.animation_data.nla_tracks:
+            track.mute = False
     return end_frames
 
 
@@ -452,7 +464,7 @@ def main():
         "filepath": output_path,
         "export_format": "GLB",
         "export_animations": True,
-        "export_animation_mode": "ACTIONS",
+        "export_animation_mode": "NLA_TRACKS",
         "export_nla_strips": True,
         "export_force_sampling": True,
         "export_frame_step": 1,
@@ -481,10 +493,11 @@ def main():
     if not glb.get("images"):
         raise RuntimeError("GLB texture was not embedded.")
 
-    # Capture the relaxed idle pose in four directions for a visual audit.
+    # Capture the Idle action in four directions for a visual audit.
+    for obj in (armature, root):
+        for track in obj.animation_data.nla_tracks:
+            track.mute = track.name != "Idle"
     bpy.context.scene.frame_set(1)
-    reset_pose(armature)
-    set_arm_relax_pose(armature, 30)
     bpy.context.view_layer.update()
     configure_preview(preview_dir, root)
 
