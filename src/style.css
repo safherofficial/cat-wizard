@@ -101,3 +101,11 @@ kbd{border-color:#849d8a6b;background:#fffdf4;color:#405c5c}
   .siege-result{padding:20px 17px}
   .siege-result>strong{font-size:21px}
 }
+
+/* Keep the four battle readouts compact so they do not hide the formations. */
+.hud-left{display:grid;grid-template-columns:repeat(2,minmax(108px,1fr));width:min(280px,calc(100% - 32px));gap:6px}
+.hud-card{min-width:0;padding:8px 10px}
+@media(max-width:560px){
+  .hud-left{width:min(244px,calc(100% - 20px));gap:5px}
+  .hud-card{padding:7px 8px}
+}
