@@ -796,7 +796,8 @@ class FrogWizardGame {
     });
     if (!ndc || rect.width <= 0 || rect.height <= 0) return null;
 
-    this.camera.updateMatrixWorld(true);
+    // Ensure moving props and terrain have current world transforms before the raycast.
+    this.scene.updateMatrixWorld(true);
     this.aimRaycaster.near = 0;
     this.aimRaycaster.far = maxAimDistance;
     this.aimRaycaster.setFromCamera(new THREE.Vector2(ndc.x, ndc.y), this.camera);
