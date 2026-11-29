@@ -43,8 +43,15 @@ test('Fireball has layered flame geometry, a hot core and instanced embers', () 
   assert.equal(volume.material.side, THREE.BackSide);
   assert.equal(volume.material.blending, THREE.AdditiveBlending);
   assert.equal(volume.material.depthWrite, false);
+  assert.ok(volume.scale.x >= 0.9 && volume.scale.z >= 1.8);
   assert.ok(volume.material.fragmentShader.includes('const int STEPS = 18'));
   assert.ok(volume.material.fragmentShader.includes('valueNoise'));
+
+  const outerGlow = fireball.getObjectByName('FireballOuterGlow');
+  const innerGlow = fireball.getObjectByName('FireballInnerGlow');
+  assert.ok(outerGlow.scale.x >= 4);
+  assert.ok(innerGlow.scale.x >= 1.6);
+  assert.ok(fireball.getObjectByName('FireballEmbers')?.isInstancedMesh);
 
   const flames = fireball.getObjectByName('FireballFlameTongues');
   const embers = fireball.getObjectByName('FireballEmbers');
