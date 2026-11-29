@@ -12,8 +12,10 @@ test('glyph centre follows the drawn circle instead of a fixed screen direction'
     const angle = Math.PI * 2 * index / 48;
     return { x: cx + Math.cos(angle) * 34, y: cy + Math.sin(angle) * 34 };
   });
-  assert.deepEqual(glyphScreenCenter(circle(180, 140)), { x: 180, y: 140 });
-  assert.deepEqual(glyphScreenCenter(circle(410, 260)), { x: 410, y: 260 });
+  const first = glyphScreenCenter(circle(180, 140));
+  const second = glyphScreenCenter(circle(410, 260));
+  assert.ok(first && Math.hypot(first.x - 180, first.y - 140) < 0.1);
+  assert.ok(second && Math.hypot(second.x - 410, second.y - 260) < 0.1);
 });
 
 test('screen points map to the correct camera ray coordinates', () => {
