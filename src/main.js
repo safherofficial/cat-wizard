@@ -84,7 +84,6 @@ class FrogWizardGame {
     this.effects = [];
     this.debris = [];
     this.gesturePointer = null;
-    this.gesturePointerType = null;
     this.gesturePoints = [];
     this.cameraPointer = null;
     this.cameraLastPointer = null;
@@ -94,7 +93,7 @@ class FrogWizardGame {
     this.playerMove = new THREE.Vector2();
     this.propsDestroyed = 0;
     this.castCount = 0;
-    this.lastSpell = 'No spell cast yet';
+    this.lastSpell = 'No fireball cast yet';
     this.worldTime = 0;
     this.timeScale = 1;
     this.restore = null;
@@ -1075,7 +1074,6 @@ class FrogWizardGame {
     this.spellVFX.dispose();
     this.clearGlyphDrawing();
     this.worldStreamer?.dispose();
-    if (this.aimPreview) disposeObjectTree(this.aimPreview);
     if(this.frogRoot)disposeObjectTree(this.frogRoot);
     this.renderer.dispose();
   }
