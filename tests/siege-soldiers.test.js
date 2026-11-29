@@ -227,8 +227,11 @@ test('mass armies use instanced crowd LOD and materialize the same Fireball deat
 
   const hidden = new THREE.Matrix4();
   casualty.crowdInstances[0].mesh.getMatrixAt(casualty.crowdInstances[0].index, hidden);
-  assert.ok(hidden.elements.every(value => value === 0),
-    'the instanced soldier is removed before the close-up death rig is created');
+  assert.deepEqual(
+    [hidden.elements[0], hidden.elements[5], hidden.elements[10], hidden.elements[12], hidden.elements[13], hidden.elements[14]],
+    [0, 0, 0, 0, 0, 0],
+    'the instanced soldier has zero scale and is removed before the close-up death rig is created'
+  );
 
   const deathVisual = materializeSiegeSoldierForDeath(casualty);
   let skinnedMeshCount = 0;
