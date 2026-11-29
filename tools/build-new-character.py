@@ -429,7 +429,7 @@ def build_animation(armature, root, name, fps, frames):
 def build_animation_library(armature, root, staff_side):
     fps = 30
     free_side = "R" if staff_side == "L" else "L"
-    idle_arm_relax = {staff_side: 34.0, free_side: 58.0}
+    idle_arm_relax = {staff_side: 36.0, free_side: 58.0}
     clips = {
         "Idle": [
             (1, 0.000, {"arm_relax": 30, "arm_relax_sides": idle_arm_relax, "staff_side": staff_side, "staff_elbow_bend": 42.0, "spine_lean": 0.0, "spine_twist": -0.5, "head_tilt": 0.0}),
@@ -615,7 +615,7 @@ def main():
     # Resolve which hand is nearest the supplied staff before creating clips.
     staff_objects, primary_staff, staff_side, hand_distances = find_staff_and_hand_side(meshes, armature)
     free_side = "R" if staff_side == "L" else "L"
-    idle_arm_relax = {staff_side: 34.0, free_side: 58.0}
+    idle_arm_relax = {staff_side: 36.0, free_side: 58.0}
 
     # Establish the same asymmetric, non-T-pose Idle stance that will be keyed
     # into the exported animation, then attach the staff to the actual hand bone.
