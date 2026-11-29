@@ -36,6 +36,7 @@ test('the siege arena builds 22 allied soldiers, 32 defenders and nine defence p
   const meanZ = units => units.reduce((total, unit) => total + unit.group.position.z, 0) / units.length;
   const alliedLineZ = meanZ(arena.attackers);
   const enemyLineZ = meanZ(arena.defenders);
+  const enemyElevation = arena.defenders.reduce((total, unit) => total + unit.group.position.y, 0) / arena.defenders.length;
 
   assert.ok(arena.overlook.z > alliedLineZ);
   assert.ok(alliedLineZ > enemyLineZ);
@@ -44,7 +45,7 @@ test('the siege arena builds 22 allied soldiers, 32 defenders and nine defence p
   assert.ok(enemyLineZ - arena.castleAnchor.z <= 45);
   assert.ok(alliedLineZ - enemyLineZ >= 15);
   assert.ok(alliedLineZ - enemyLineZ <= 35);
-  assert.ok(arena.overlook.y - enemyLineZ > 40);
+  assert.ok(arena.overlook.y - enemyElevation > 40);
 });
 
 test('the default wizard view is tilted down over the valley from the mountain ridge', () => {
