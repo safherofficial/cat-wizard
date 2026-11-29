@@ -54,6 +54,8 @@ export function createSiegeRagdoll(unit, impact, blastRadius, directTarget = nul
       z: random(4) * (6 + falloff * 5)
     },
     height: 0.06,
+    baseHeight: unit.visual?.userData?.siegePivotHeight ?? 0,
+    visualPivotCaptured: Boolean(unit.visual?.position),
     age: 0,
     bounces: 0,
     landed: false,
@@ -72,6 +74,10 @@ export function stepSiegeRagdoll(unit, ragdoll, dt, terrainHeightAt) {
   const position = unit.group.position;
   const body = unit.visual || unit.group;
   const hasSeparateVisual = Boolean(unit.visual?.position);
+  if (hasSeparateVisual && !ragdoll.visualPivotCaptured) {
+    ragdoll.baseHeight = unit.visual.userData?.siegePivotHeight ?? unit.visual.position.y ?? 0;
+    ragdoll.visualPivotCaptured = true;
+  }
   const velocity = ragdoll.velocity;
   const spin = ragdoll.angularVelocity;
 
@@ -87,7 +93,7 @@ export function stepSiegeRagdoll(unit, ragdoll, dt, terrainHeightAt) {
     const settle = 1 - Math.exp(-dt * 8);
     body.rotation.x += (0 - body.rotation.x) * settle;
     body.rotation.z += (ragdoll.fallSide * Math.PI * 0.5 - body.rotation.z) * settle;
-    if (hasSeparateVisual) body.position.y += (0.12 - body.position.y) * settle;
+    if (hasSeparateVisual) body.position.y += (ragdoll.baseHeight + 0.12 - body.position.y) * settle;
     if (ragdoll.settlingAge >= SIEGE_RAGDOLL_PHYSICS.settlingDuration) {
       ragdoll.settled = true;
     }
@@ -96,7 +102,7 @@ export function stepSiegeRagdoll(unit, ragdoll, dt, terrainHeightAt) {
 
   velocity.y -= SIEGE_RAGDOLL_PHYSICS.gravity * dt;
   ragdoll.height = Math.max(0.06, ragdoll.height + velocity.y * dt);
-  if (hasSeparateVisual) body.position.y = ragdoll.height;
+  if (hasSeparateVisual) body.position.y = ragdoll.baseHeight + ragdoll.height;
   else position.y += ragdoll.height;
 
   body.rotation.x += spin.x * dt;
@@ -119,7 +125,7 @@ export function stepSiegeRagdoll(unit, ragdoll, dt, terrainHeightAt) {
       velocity.x *= 0.22;
       velocity.z *= 0.22;
       ragdoll.landed = true;
-      if (hasSeparateVisual) body.position.y = 0.12;
+      if (hasSeparateVisual) body.position.y = ragdoll.baseHeight + 0.12;
       else position.y = terrainHeightAt(position.x, position.z) + 0.12;
     }
   }
