@@ -12,24 +12,34 @@ const freezePreset = preset => Object.freeze({
 export const SPELL_VFX_PRESETS = Object.freeze({
   Fireball: freezePreset({
     mode: 'burst',
-    count: 88,
-    life: [.48, 1.08],
-    speed: [3.4, 7.6],
-    size: [.13, .34],
-    colors: ['#fff6bb', '#ffb34f', '#ff532b'],
+    count: 108,
+    life: [.52, 1.28],
+    speed: [3.8, 9.2],
+    size: [.12, .36],
+    colors: ['#fff9d6', '#ffd06b', '#ff8a32', '#e93c19'],
     force: [0, 2.8, 0],
+    turbulence: true
+  }),
+  FireballSmoke: freezePreset({
+    mode: 'burst',
+    count: 32,
+    life: [1.15, 2.35],
+    speed: [.55, 2.1],
+    size: [.28, .78],
+    colors: ['#332b27', '#625147', '#8a7563'],
+    force: [0, 1.25, 0],
     turbulence: true
   })
 });
 
 export const FIREBALL_TRAIL_PRESET = Object.freeze({
   duration: 5,
-  emissionRate: 34,
-  emissionDistance: 24,
-  life: Object.freeze([.2, .46]),
-  speed: Object.freeze([.25, 1.35]),
-  size: Object.freeze([.1, .23]),
-  colors: Object.freeze(['#fff1ae', '#ff9b43', '#ff532d']),
-  force: Object.freeze([0, .55, 0]),
+  emissionRate: 40,
+  emissionDistance: 14,
+  life: Object.freeze([.22, .52]),
+  speed: Object.freeze([.35, 1.8]),
+  size: Object.freeze([.11, .25]),
+  colors: Object.freeze(['#fff4c2', '#ffb35b', '#ff6935']),
+  force: Object.freeze([0, .68, 0]),
   turbulence: true
 });
