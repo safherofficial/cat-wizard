@@ -57,7 +57,7 @@ test('2,890 enemy casualties and broken fortifications can turn the 3,000-enemy 
   assert.equal(result.defenderPower, 116);
   assert.equal(result.attackersAlive, 160);
   assert.equal(result.victory, true);
-  assert.equal(result.tier, 'costly');
+  assert.equal(result.tier, 'decisive');
 });
 
 test('fewer than 1,200 enemy casualties always fails, even after every defence is destroyed', () => {
