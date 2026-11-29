@@ -1,6 +1,9 @@
 export const FIREBALL_TRAJECTORY = Object.freeze({
-  speed: 22,
-  gravity: 8.5,
+  // Fast, low-gravity flight reads as a magical bolt rather than a mortar arc.
+  speed: 46,
+  gravity: 1.8,
+  // Preserve the existing non-siege aim range after increasing projectile speed.
+  maxAimDistance: 67.32,
   maxDuration: 3.4,
   projectileRadius: 0.22,
   spawnForwardOffset: 0.92,

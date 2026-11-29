@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { FIREBALL_TRAJECTORY } from '../src/fireball-trajectory.js';
 import {
   glyphScreenCenter,
   normalizedDeviceCoordinates,
@@ -114,4 +115,43 @@ test('short-range Fireball gets enough airtime to read as a projectile', () => {
     launch.direction.y * launch.speed * launch.flightTime -
     0.5 * 8.5 * launch.flightTime ** 2;
   assert.ok(Math.abs(impactY) < 1e-9);
+});
+
+
+test('siege Fireball flies as a fast, shallow magical bolt rather than a mortar arc', () => {
+  const origin = { x: 0, y: 42, z: 0 };
+  const target = { x: 20, y: 2, z: -140 };
+  const launch = ballisticLaunchToTarget(
+    origin,
+    target,
+    FIREBALL_TRAJECTORY.speed,
+    FIREBALL_TRAJECTORY.gravity,
+    FIREBALL_TRAJECTORY.maxDuration
+  );
+
+  assert.ok(launch);
+  assert.equal(FIREBALL_TRAJECTORY.speed, 46);
+  assert.equal(FIREBALL_TRAJECTORY.gravity, 1.8);
+  assert.ok(launch.flightTime < 3.3);
+
+  const midpointTime = launch.flightTime * 0.5;
+  const midpoint = {
+    x: origin.x + launch.direction.x * launch.speed * midpointTime,
+    y: origin.y + launch.direction.y * launch.speed * midpointTime -
+      0.5 * FIREBALL_TRAJECTORY.gravity * midpointTime ** 2,
+    z: origin.z + launch.direction.z * launch.speed * midpointTime
+  };
+  const straightMidpointY = (origin.y + target.y) * 0.5;
+  const arcAboveStraightPath = midpoint.y - straightMidpointY;
+
+  // At siege range the projectile must stay close to the direct line:
+  // old 8.5 m/s² gravity produced a 10+ metre lob at comparable flight times.
+  assert.ok(arcAboveStraightPath >= 0);
+  assert.ok(arcAboveStraightPath < 2.5);
+  assert.ok(Math.hypot(
+    midpoint.x - (origin.x + target.x) * 0.5,
+    midpoint.z - (origin.z + target.z) * 0.5
+  ) < 1e-8);
+  assert.ok(FIREBALL_TRAJECTORY.maxAimDistance <=
+    FIREBALL_TRAJECTORY.speed * FIREBALL_TRAJECTORY.maxDuration);
 });

@@ -803,7 +803,7 @@ class FrogWizardGame {
 
   resolveFireballAim(screenPoint) {
     const rect = this.canvas.getBoundingClientRect();
-    const maxAimDistance = this.siege ? SIEGE_RULES.maxAimDistance : FIREBALL_TRAJECTORY.speed * FIREBALL_TRAJECTORY.maxDuration * .9;
+    const maxAimDistance = this.siege ? SIEGE_RULES.maxAimDistance : FIREBALL_TRAJECTORY.maxAimDistance;
     const ndc = normalizedDeviceCoordinates(screenPoint, {
       left: 0, top: 0, width: rect.width, height: rect.height
     });
