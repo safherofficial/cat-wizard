@@ -6,6 +6,7 @@ import { buildLighting as buildArtLighting, animateWorld } from './world-art.js'
 import { buildSiegeArena, siegeTerrainHeightAt, SIEGE_CAMERA_FOV, SIEGE_CAMERA_PITCH, SIEGE_CAMERA_YAW, SIEGE_PLAYER_START, SIEGE_PLAYER_MOVEMENT_RADIUS, SIEGE_HERO_HILL, constrainWizardToOverlook } from './siege-arena.js';
 import { SIEGE_RULES, applySiegeBlast, countLiving, evaluateSiege, remainingDefenseValue } from './siege-rules.js';
 import { recognizeGesture } from './gesture.js';
+import { fireballGlyphChargeProgress } from './fireball-charge.js';
 import { FIREBALL_TRAJECTORY, ballisticPositionAt, findNearestSphereHit } from './fireball-trajectory.js';
 import { glyphScreenCenter, normalizedDeviceCoordinates, ballisticLaunchToTarget } from './fireball-aim.js';
 import { createFireballVisual, updateFireballVisual } from './fireball-visual.js';
@@ -106,6 +107,11 @@ class FrogWizardGame {
     this.glyphStrokeDirty = false;
     this.gestureCanvasRatio = 1;
     this.glyphClearTimer = null;
+    this.fireballGlyph = document.getElementById('fireball-glyph');
+    this.fireballGlyphTimer = null;
+    this.staffChargeProgress = 0;
+    this.staffChargeBurst = 0;
+    this.staffChargeTime = 0;
     this.aimPreviewDirty = false;
     this.aimPreviewLastUpdate = 0;
     this.aimPreviewLine = null;
@@ -275,6 +281,11 @@ class FrogWizardGame {
     staff.rotation.z = .19;
     staff.rotation.x = -.035;
     rig.add(staff);
+    this.staff = staff;
+    this.staffBasePose = {
+      x: staff.position.x, y: staff.position.y, z: staff.position.z,
+      rotationX: staff.rotation.x, rotationY: staff.rotation.y, rotationZ: staff.rotation.z
+    };
     const shaft = new THREE.Mesh(new THREE.CylinderGeometry(.032, .052, 1.58, 10), wood);
     shaft.position.y = .76;
     staff.add(shaft);
@@ -300,6 +311,79 @@ class FrogWizardGame {
     const tipSigil = new THREE.Mesh(new THREE.OctahedronGeometry(.035), gold);
     tipSigil.position.set(0, .19, 0);
     crown.add(tipSigil);
+
+    // A compact flame assembly lives on the crystal and only appears while
+    // the player traces the Fireball rune or during the short release burst.
+    const chargeGroup = new THREE.Group();
+    chargeGroup.name = 'FireballStaffChargingFlame';
+    chargeGroup.position.y = .035;
+    chargeGroup.visible = false;
+    crown.add(chargeGroup);
+
+    const chargeHalo = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: this.glowTexture, color: '#ff6727', transparent: true, opacity: 0,
+      blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false
+    }));
+    chargeHalo.name = 'FireballChargeHalo';
+    chargeHalo.scale.set(.46, .52, 1);
+    chargeGroup.add(chargeHalo);
+
+    const outerFlame = new THREE.Mesh(
+      new THREE.ConeGeometry(.12, .39, 9, 2),
+      new THREE.MeshBasicMaterial({
+        color: '#ff5620', transparent: true, opacity: 0,
+        blending: THREE.AdditiveBlending, depthWrite: false,
+        toneMapped: false, side: THREE.DoubleSide
+      })
+    );
+    outerFlame.name = 'FireballChargeOuterFlame';
+    outerFlame.position.y = .19;
+    chargeGroup.add(outerFlame);
+
+    const innerFlame = new THREE.Mesh(
+      new THREE.ConeGeometry(.066, .27, 8, 2),
+      new THREE.MeshBasicMaterial({
+        color: '#fff0b0', transparent: true, opacity: 0,
+        blending: THREE.AdditiveBlending, depthWrite: false,
+        toneMapped: false, side: THREE.DoubleSide
+      })
+    );
+    innerFlame.name = 'FireballChargeInnerFlame';
+    innerFlame.position.y = .15;
+    chargeGroup.add(innerFlame);
+
+    const chargeRing = new THREE.Mesh(
+      new THREE.TorusGeometry(.205, .009, 5, 28),
+      new THREE.MeshBasicMaterial({
+        color: '#ffb34e', transparent: true, opacity: 0,
+        blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false
+      })
+    );
+    chargeRing.name = 'FireballChargeOrbit';
+    chargeGroup.add(chargeRing);
+
+    const embers = [];
+    for (let index = 0; index < 4; index++) {
+      const ember = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: this.glowTexture,
+        color: index % 2 ? '#fff0b0' : '#ff873b',
+        transparent: true, opacity: 0,
+        blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false
+      }));
+      ember.name = 'FireballChargeEmber';
+      chargeGroup.add(ember);
+      embers.push(ember);
+    }
+    const chargeLight = new THREE.PointLight('#ff702b', 0, 2.8, 2);
+    chargeLight.name = 'FireballStaffChargeLight';
+    chargeLight.position.set(0, .12, .12);
+    chargeGroup.add(chargeLight);
+    this.staffCrystalMaterial = crystal;
+    this.staffCharge = {
+      group: chargeGroup, halo: chargeHalo, outerFlame, innerFlame,
+      ring: chargeRing, embers, light: chargeLight
+    };
+
     this.staffTipLocal = new THREE.Vector3(0, 1.56, 0)
       .multiply(staff.scale)
       .applyEuler(staff.rotation)
@@ -349,6 +433,78 @@ class FrogWizardGame {
     const gearScale = 0.62;
     rig.scale.setScalar(gearScale);
     this.staffTipLocal.multiplyScalar(gearScale);
+  }
+
+  updateFirstPersonSpellCharge(realDelta) {
+    if (!this.staff || !this.staffCharge || !this.staffBasePose) return;
+    const dt = clamp(Number.isFinite(realDelta) ? realDelta : 0, 0, .1);
+    const drawing = this.gesturePointer !== null;
+    const target = drawing ? Math.max(.07, fireballGlyphChargeProgress(this.gesturePoints)) : 0;
+    const smoothing = 1 - Math.exp(-dt * 12);
+    this.staffChargeProgress += (target - this.staffChargeProgress) * smoothing;
+    this.staffChargeBurst = Math.max(0, this.staffChargeBurst - dt * 2.65);
+    const power = clamp(Math.max(this.staffChargeProgress, this.staffChargeBurst), 0, 1);
+    const active = power > .015;
+    const sway = drawing ? 1 : (power > .025 ? .42 : 0);
+    const time = this.staffChargeTime += dt;
+    const amplitude = (.006 + power * .015) * sway;
+    const base = this.staffBasePose;
+
+    // Small hand-held movement makes the wand feel alive without disturbing aim.
+    this.staff.rotation.x = base.rotationX + Math.sin(time * 1.75) * amplitude * .72;
+    this.staff.rotation.y = base.rotationY + Math.cos(time * 1.42) * amplitude * .88;
+    this.staff.rotation.z = base.rotationZ + Math.sin(time * 1.58 + .55) * amplitude;
+    this.staff.position.x = base.x + Math.sin(time * 1.12) * amplitude * .13;
+    this.staff.position.y = base.y + Math.cos(time * 1.34) * amplitude * .12;
+
+    const fx = this.staffCharge;
+    fx.group.visible = active;
+    if (!active) {
+      this.staffCrystalMaterial.emissiveIntensity = 1.15;
+      return;
+    }
+
+    const pulse = .9 + Math.sin(time * (7.5 + power * 5)) * .1;
+    fx.group.scale.setScalar(.72 + power * .88);
+    fx.halo.material.opacity = .12 + power * .72;
+    fx.halo.scale.set(.3 + power * .32, .36 + power * .42, 1);
+    fx.outerFlame.material.opacity = .12 + power * .8;
+    fx.outerFlame.scale.set(1, .58 + power * .88, 1);
+    fx.outerFlame.rotation.y = time * 1.8;
+    fx.innerFlame.material.opacity = .08 + power * .92;
+    fx.innerFlame.scale.set(1, .62 + power * .68, 1);
+    fx.innerFlame.rotation.y = -time * 2.35;
+    fx.ring.material.opacity = .12 + power * .68;
+    fx.ring.rotation.z = time * (1.1 + power * 3.1);
+    fx.light.intensity = power * 3.4 * pulse;
+    this.staffCrystalMaterial.emissiveIntensity = 1.15 + power * 4.1;
+
+    for (let index = 0; index < fx.embers.length; index++) {
+      const ember = fx.embers[index];
+      const phase = time * (1.7 + index * .12) + index * Math.PI * .5;
+      const radius = .1 + power * .11;
+      const rise = (time * (.48 + power * .22) + index * .247) % 1;
+      const size = .024 + power * .026;
+      ember.position.set(Math.cos(phase) * radius, .05 + rise * (.2 + power * .15), Math.sin(phase) * radius);
+      ember.scale.set(size, size * 1.45, 1);
+      ember.material.opacity = power * (.38 + .42 * (Math.sin(phase * 2) * .5 + .5));
+    }
+  }
+
+  activateFireballGlyph() {
+    if (!this.fireballGlyph) return;
+    if (this.fireballGlyphTimer !== null) {
+      window.clearTimeout(this.fireballGlyphTimer);
+      this.fireballGlyphTimer = null;
+    }
+    this.fireballGlyph.classList.remove('is-burning');
+    // Restart the burn-in animation for every successful cast.
+    void this.fireballGlyph.offsetWidth;
+    this.fireballGlyph.classList.add('is-burning');
+    this.fireballGlyphTimer = window.setTimeout(() => {
+      this.fireballGlyph?.classList.remove('is-burning');
+      this.fireballGlyphTimer = null;
+    }, 1650);
   }
 
   loadMainCharacterModel() {
@@ -1061,6 +1217,8 @@ class FrogWizardGame {
     });
 
     this.castCount++;
+    this.staffChargeBurst = 1;
+    this.activateFireballGlyph();
     if (this.siege) this.siege.phase = 'magical-bombardment';
     this.lastSpell = 'Fireball';
     this.status('Fireball launched · arc ' + Math.round(THREE.MathUtils.radToDeg(elevation)) + '°');
@@ -1761,6 +1919,7 @@ class FrogWizardGame {
       this.spellVFX.update(dt);
     }
     this.updateCamera(frameDelta);
+    this.updateFirstPersonSpellCharge(frameDelta);
     this.renderGlyphStroke();
     const previewNow = performance.now();
     if (
@@ -1787,6 +1946,7 @@ class FrogWizardGame {
     this.resizeObserver.disconnect();
     this.clock.dispose();
     if (this.glyphClearTimer !== null) window.clearTimeout(this.glyphClearTimer);
+    if (this.fireballGlyphTimer !== null) window.clearTimeout(this.fireballGlyphTimer);
     this.glowTexture.dispose();
     this.fireballCinematicOverlay?.remove();
     this.spellVFX.dispose();
