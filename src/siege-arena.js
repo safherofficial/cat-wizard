@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { SIEGE_RULES } from './siege-rules.js';
 
-export const SIEGE_CAMERA_PITCH = 0.94;
+export const SIEGE_CAMERA_PITCH = 1.02;
+export const SIEGE_PLAYER_START = Object.freeze({ x: 0, z: 6 });
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const smoothstep = (a, b, value) => {
@@ -211,7 +212,9 @@ function createTroop(game, faction, role, index, x, z, materials) {
     group,
     position: group.position,
     initialX: x,
-    initialZ: z
+    initialZ: z,
+    visual: null,
+    animationPhase: (index * 2.399963229728653) % (Math.PI * 2)
   };
 }
 
@@ -473,7 +476,11 @@ export function buildSiegeArena(game) {
     attackers,
     defenders,
     defenseAssets,
-    overlook: { x: 0, z: 18, y: siegeTerrainHeightAt(0, 18) },
+    overlook: {
+      x: SIEGE_PLAYER_START.x,
+      z: SIEGE_PLAYER_START.z,
+      y: siegeTerrainHeightAt(SIEGE_PLAYER_START.x, SIEGE_PLAYER_START.z)
+    },
     castleAnchor: { x: 0, z: -112, y: siegeTerrainHeightAt(0, -112) },
     counts: { attackers: attackers.length, defenders: defenders.length, defenseValue: SIEGE_RULES.initialDefenseValue }
   };

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
-import { buildSiegeArena, siegeTerrainHeightAt, SIEGE_CAMERA_PITCH } from '../src/siege-arena.js';
+import { buildSiegeArena, siegeTerrainHeightAt, SIEGE_CAMERA_PITCH, SIEGE_PLAYER_START } from '../src/siege-arena.js';
 
 test('the battlefield climbs from the valley floor to a mountain overlook', () => {
   const overlook = siegeTerrainHeightAt(0, 18);
@@ -39,6 +39,7 @@ test('the siege arena builds 22 allied soldiers, 32 defenders and nine defence p
   const enemyElevation = arena.defenders.reduce((total, unit) => total + unit.group.position.y, 0) / arena.defenders.length;
 
   assert.ok(arena.overlook.z > alliedLineZ);
+  assert.ok(arena.overlook.z - alliedLineZ < 60, 'the wizard starts close enough to survey the forward army without walking down the mountain');
   assert.ok(alliedLineZ > enemyLineZ);
   assert.ok(enemyLineZ > arena.castleAnchor.z);
   assert.ok(enemyLineZ - arena.castleAnchor.z >= 20);
@@ -49,10 +50,13 @@ test('the siege arena builds 22 allied soldiers, 32 defenders and nine defence p
 });
 
 test('the default wizard view is tilted down over the valley from the mountain ridge', () => {
-  assert.ok(SIEGE_CAMERA_PITCH > 0.9);
-  assert.ok(SIEGE_CAMERA_PITCH < 1.0);
+  assert.ok(SIEGE_CAMERA_PITCH > 1.0);
+  assert.ok(SIEGE_CAMERA_PITCH < 1.1);
   const cameraViewPitch = Math.atan2(6.05, 10.25) - SIEGE_CAMERA_PITCH - 0.085;
-  assert.ok(cameraViewPitch < THREE.MathUtils.degToRad(-25));
+  assert.ok(cameraViewPitch < THREE.MathUtils.degToRad(-30));
+  assert.ok(cameraViewPitch > THREE.MathUtils.degToRad(-36));
+  assert.equal(SIEGE_PLAYER_START.x, 0);
+  assert.equal(SIEGE_PLAYER_START.z, 6, 'the wizard starts on the forward mountain overlook');
 });
 
 test('the four defensive assets carry the intended tactical values', () => {
