@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
-import { buildSiegeArena, siegeTerrainHeightAt, SIEGE_CAMERA_PITCH, SIEGE_PLAYER_START, SIEGE_PLAYER_MOVEMENT_RADIUS, SIEGE_OVERLOOK_FLOOR_HEIGHT, constrainWizardToOverlook } from '../src/siege-arena.js';
+import { buildSiegeArena, siegeTerrainHeightAt, SIEGE_CAMERA_FOV, SIEGE_CAMERA_PITCH, SIEGE_CAMERA_YAW, SIEGE_PLAYER_START, SIEGE_PLAYER_MOVEMENT_RADIUS, SIEGE_HERO_HILL, constrainWizardToOverlook } from '../src/siege-arena.js';
 import { SIEGE_RULES } from '../src/siege-rules.js';
 
 test('the battlefield climbs from the valley floor to a mountain overlook', () => {
@@ -40,7 +40,8 @@ test('the siege arena builds 22 allied soldiers, 32 defenders and nine defence p
   const enemyElevation = arena.defenders.reduce((total, unit) => total + unit.group.position.y, 0) / arena.defenders.length;
 
   assert.ok(arena.overlook.z > alliedLineZ);
-  assert.ok(arena.overlook.z - alliedLineZ > 70, 'the wizard remains far behind the allied front line on the summit');
+  const nearestAlly = Math.min(...arena.attackers.map(unit => Math.hypot(unit.group.position.x-arena.overlook.x, unit.group.position.z-arena.overlook.z)));
+  assert.ok(nearestAlly > 35, 'the wizard remains apart from the allied front line');
   assert.ok(alliedLineZ > enemyLineZ);
   assert.ok(enemyLineZ > arena.castleAnchor.z);
   assert.ok(enemyLineZ - arena.castleAnchor.z >= 20);
@@ -56,8 +57,10 @@ test('the default wizard view is tilted down over the valley from the mountain r
   const cameraViewPitch = Math.atan2(6.05, 10.25) - SIEGE_CAMERA_PITCH - 0.085;
   assert.ok(cameraViewPitch < THREE.MathUtils.degToRad(-26));
   assert.ok(cameraViewPitch > THREE.MathUtils.degToRad(-30));
-  assert.equal(SIEGE_PLAYER_START.x, 0);
-  assert.equal(SIEGE_PLAYER_START.z, 30, 'the wizard starts on the rear summit overlooking the battlefield');
+  assert.equal(SIEGE_PLAYER_START.x, 20);
+  assert.equal(SIEGE_PLAYER_START.z, -10);
+  assert.ok(SIEGE_CAMERA_YAW > 0.27 && SIEGE_CAMERA_YAW < 0.30);
+  assert.equal(SIEGE_CAMERA_FOV, 38);
 });
 
 
@@ -80,16 +83,79 @@ test('the elevated attack position retains Fireball range over every army and de
     'the farthest battle target must retain a comfortable aiming margin from the summit');
 });
 
-test('the wizard commands the battle from a raised monumental stone crown', () => {
+test('the cinematic camera frame includes the full army formation and enemy castle', () => {
   const game = { scene: new THREE.Scene(), props: [], obstacles: [] };
   const arena = buildSiegeArena(game);
+  const eyeY = arena.overlook.y + 1.71;
+  const viewPitch = Math.atan2(6.05, 10.25) - SIEGE_CAMERA_PITCH - 0.085;
+  const halfVertical = THREE.MathUtils.degToRad(SIEGE_CAMERA_FOV / 2);
+  const halfHorizontal = Math.atan(Math.tan(halfVertical) * 1.25);
+  const wrap = value => Math.atan2(Math.sin(value), Math.cos(value));
+  const targets = [...arena.attackers, ...arena.defenders].map(unit => ({
+    x: unit.group.position.x, y: unit.group.position.y + 1.55, z: unit.group.position.z
+  })).concat([
+    ...[-6.35,6.35].map(x => ({x,y:siegeTerrainHeightAt(x,-106.65)+9.5,z:-106.65})),
+    {x:0,y:siegeTerrainHeightAt(0,-112)+8.4,z:-112}
+  ]);
+  const offsets = targets.map(target => {
+    const dx=target.x-SIEGE_PLAYER_START.x,dz=target.z-SIEGE_PLAYER_START.z,d=Math.hypot(dx,dz);
+    return {
+      yaw:Math.abs(wrap(Math.atan2(-dx,-dz)-SIEGE_CAMERA_YAW)),
+      pitch:Math.abs(-Math.atan2(eyeY-target.y,d)-viewPitch)
+    };
+  });
+  assert.ok(Math.max(...offsets.map(v=>v.yaw)) < halfHorizontal-THREE.MathUtils.degToRad(2));
+  assert.ok(Math.max(...offsets.map(v=>v.pitch)) < halfVertical-THREE.MathUtils.degToRad(2));
+});
 
-  assert.ok(arena.overlook.y > siegeTerrainHeightAt(SIEGE_PLAYER_START.x, SIEGE_PLAYER_START.z) + 1.6);
-  assert.equal(arena.overlook.group.name, 'WizardsHighCrownOverlook');
+test('the wizard occupies a natural elevated knoll, not a blocking man-made platform', () => {
+  const game = { scene: new THREE.Scene(), props: [], obstacles: [] };
+  const arena = buildSiegeArena(game);
+  assert.ok(SIEGE_HERO_HILL.rise >= 3);
+  assert.equal(arena.overlook.y, siegeTerrainHeightAt(SIEGE_PLAYER_START.x, SIEGE_PLAYER_START.z));
+  assert.equal(arena.overlook.group.name, 'HighGroundWizardRidge');
   assert.equal(arena.overlook.group.parent, game.scene);
-  assert.equal(SIEGE_OVERLOOK_FLOOR_HEIGHT, 1.67);
   assert.equal(SIEGE_PLAYER_MOVEMENT_RADIUS, 4.2);
-  assert.ok(arena.overlook.group.children.length >= 17, 'the firing dais must have its monumental stone tiers, wards, ring and compass');
+  assert.ok(arena.overlook.group.children.length >= 15);
+  assert.ok(!arena.overlook.group.children.some(child => child.geometry?.type === 'CylinderGeometry'));
+});
+
+test('terrain line of sight from the hill crest clears armies and castle silhouettes', () => {
+  const game = { scene: new THREE.Scene(), props: [], obstacles: [] };
+  const arena = buildSiegeArena(game);
+  const eye = {x:SIEGE_PLAYER_START.x,y:arena.overlook.y+1.62,z:SIEGE_PLAYER_START.z};
+  const targets=[
+    ...arena.attackers,...arena.defenders
+  ].map(unit=>({x:unit.group.position.x,y:unit.group.position.y+1.55,z:unit.group.position.z}))
+   .concat([
+     ...arena.defenseAssets.map(asset=>({x:asset.group.position.x,y:asset.group.position.y+asset.height,z:asset.group.position.z})),
+     ...[-6.35,6.35].map(x=>({x,y:siegeTerrainHeightAt(x,-106.65)+9.5,z:-106.65})),
+     {x:0,y:siegeTerrainHeightAt(0,-112)+8.4,z:-112}
+   ]);
+  const clearances=targets.map(target=>{
+    let minimum=Infinity;
+    for(let step=1;step<100;step++){
+      const t=step/100,x=eye.x+(target.x-eye.x)*t,y=eye.y+(target.y-eye.y)*t,z=eye.z+(target.z-eye.z)*t;
+      minimum=Math.min(minimum,y-siegeTerrainHeightAt(x,z));
+    }
+    return minimum;
+  });
+  assert.equal(clearances.length,61);
+  assert.ok(clearances.every(clearance=>clearance>0.5),'foreground ridge must not hide any army or castle silhouette');
+});
+
+test('the battlefield has dusty earth and clear blue/red faction standards', () => {
+  const game={scene:new THREE.Scene(),props:[],obstacles:[]};const arena=buildSiegeArena(game);
+  const p=arena.terrain.geometry.attributes.position,c=arena.terrain.geometry.attributes.color;
+  const sample=(x,z)=>{let nearest=0,best=Infinity;for(let i=0;i<p.count;i++){const d=(p.getX(i)-x)**2+(p.getZ(i)-z)**2;if(d<best){best=d;nearest=i;}}return new THREE.Color(c.getX(nearest),c.getY(nearest),c.getZ(nearest));};
+  const earth=sample(0,-85),hill=sample(SIEGE_PLAYER_START.x,SIEGE_HERO_HILL.z);
+  assert.ok(earth.r>earth.g*1.15 && earth.g>earth.b*1.5);
+  assert.ok(hill.g>hill.r);
+  const banners=game.scene.children.filter(node=>node.userData.bannerLabel);
+  assert.equal(banners.length,2);
+  const colors=new Map(banners.map(node=>[node.userData.bannerLabel,node.children[1]?.material?.color?.getHexString()]));
+  assert.equal(colors.get('ALLIED STANDARD'),'2879e8');
+  assert.equal(colors.get('DEFENDER STANDARD'),'e44642');
 });
 
 test('the four defensive assets carry the intended tactical values', () => {
@@ -101,27 +167,19 @@ test('the four defensive assets carry the intended tactical values', () => {
 });
 
 
-test('the wizard cannot leave the high overlook or walk down to either army', () => {
-  const inside = constrainWizardToOverlook({ x: 2, z: 31 }, { x: 1.5, z: -0.5 });
-  assert.equal(inside.constrained, false);
-  assert.equal(inside.x, 2);
-  assert.equal(inside.z, 31);
-
-  const forward = constrainWizardToOverlook(
-    { x: 0, z: -50 },
-    { x: 0, z: -6 }
+test('the wizard can reposition on the hill but cannot descend to the armies', () => {
+  const inside=constrainWizardToOverlook({x:SIEGE_PLAYER_START.x+2,z:SIEGE_PLAYER_START.z+1},{x:1.5,z:-.5});
+  assert.equal(inside.constrained,false);
+  const towardBattle={x:-.26,z:-.966};
+  const outside=constrainWizardToOverlook(
+    {x:SIEGE_PLAYER_START.x+towardBattle.x*60,z:SIEGE_PLAYER_START.z+towardBattle.z*60},
+    {x:towardBattle.x*6,z:towardBattle.z*6}
   );
-  assert.equal(forward.constrained, true);
-  assert.ok(Math.abs(forward.x - SIEGE_PLAYER_START.x) < 1e-8);
-  assert.ok(Math.abs(forward.z - (SIEGE_PLAYER_START.z - SIEGE_PLAYER_MOVEMENT_RADIUS)) < 1e-8);
-  assert.equal(forward.velocityZ, 0, 'outward momentum is removed at the overlook edge');
-
-  const sideways = constrainWizardToOverlook(
-    { x: 12, z: 30 },
-    { x: 2, z: -1 }
-  );
-  assert.equal(sideways.constrained, true);
-  assert.ok(Math.abs(Math.hypot(sideways.x - SIEGE_PLAYER_START.x, sideways.z - SIEGE_PLAYER_START.z) - SIEGE_PLAYER_MOVEMENT_RADIUS) < 1e-8);
-  assert.ok(sideways.velocityX < 2, 'movement normal to the platform edge is removed');
-  assert.equal(sideways.velocityZ, -1, 'tangential movement remains available on the platform');
+  assert.equal(outside.constrained,true);
+  assert.ok(Math.abs(Math.hypot(outside.x-SIEGE_PLAYER_START.x,outside.z-SIEGE_PLAYER_START.z)-SIEGE_PLAYER_MOVEMENT_RADIUS)<1e-8);
+  assert.ok(Math.hypot(outside.velocityX,outside.velocityZ)<1e-8);
+  const tangent=constrainWizardToOverlook({x:SIEGE_PLAYER_START.x+12,z:SIEGE_PLAYER_START.z},{x:2,z:1});
+  assert.equal(tangent.constrained,true);
+  assert.equal(tangent.velocityX,0);
+  assert.equal(tangent.velocityZ,1);
 });
