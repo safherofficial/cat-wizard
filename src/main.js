@@ -1434,7 +1434,8 @@ class FrogWizardGame {
           (friendlyLosses ? ' · ' + friendlyLosses + ' ally lost' + (friendlyLosses === 1 ? '' : 'es') : ''));
       }
       this.updateHud();
-    }  }
+    }
+  }
 
   hitProp(prop, center, damage, impulse) {
     const direction = new THREE.Vector2(
