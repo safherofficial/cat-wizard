@@ -3,7 +3,7 @@ export const SIEGE_RULES = Object.freeze({
   initialAttackers: 22,
   initialDefenders: 32,
   minimumEnemyCasualtyRatio: 0.4,
-  blastRadius: 4.8,
+  blastRadius: 3.8,
   maxAimDistance: 150,
   initialDefenseValue: 9
 });
