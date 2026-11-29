@@ -584,7 +584,8 @@ class FrogWizardGame {
       }
       if (e.pointerId === this.chargePointer) {
         if (e.type === 'pointerup') {
-          this.updateChargeLook(e);
+          if (this.chargePointerType === 'mouse') this.updateChargeLook(e);
+          else this.chargeScreenPoint = { x: e.clientX, y: e.clientY };
           this.finishSpellCharge();
         } else {
           this.cancelSpellCharge(e.type);

@@ -94,4 +94,4 @@ kbd{border-color:#849d8a6b;background:#fffdf4;color:#405c5c}
 .aim-reticle:before{width:26px;height:1px}
 .aim-reticle:after{width:1px;height:26px}
 .aim-reticle i{width:3px;height:3px;border-radius:50%;background:#fff7d9;box-shadow:0 0 5px #fff}
-#game-canvas.charging-spell + .aim-reticle{display:flex}
+.game-frame:has(#game-canvas.charging-spell) .aim-reticle{display:flex}
