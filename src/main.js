@@ -1062,7 +1062,7 @@ class FrogWizardGame {
       ...(this.meadowTerrainMeshes || []),
       ...nearbyTerrain,
       ...this.props.filter(prop => !prop.destroyed).map(prop => prop.group),
-      ...(this.siege ? [...this.siege.attackers, ...this.siege.defenders]
+      ...(this.siege ? this.siege.units
         .filter(unit => unit.alive).map(unit => unit.group) : [])
     ].filter(object => object?.isObject3D && object.visible !== false);
     const meshHit = this.aimRaycaster.intersectObjects(targets, true)
@@ -1267,7 +1267,7 @@ class FrogWizardGame {
       });
     }
     if (this.siege) {
-      for (const unit of [...this.siege.attackers, ...this.siege.defenders]) {
+      for (const unit of this.siege.units) {
         if (!unit.alive) continue;
         colliders.push({
           center: { x: unit.group.position.x, y: unit.group.position.y + .86, z: unit.group.position.z },
@@ -1931,7 +1931,8 @@ class FrogWizardGame {
   updateSiege(dt) {
     if (!this.siege) return;
     const moving = Boolean(this.siege.outcome);
-    for (const unit of [...this.siege.attackers, ...this.siege.defenders]) {
+    const siegeUnits = this.siege.units || [...this.siege.attackers, ...this.siege.defenders];
+    for (const unit of siegeUnits) {
       if (!unit.alive) {
         if (unit.ragdoll && !unit.ragdoll.removed) {
           const ragdollState = stepSiegeRagdoll(unit, unit.ragdoll, dt, siegeTerrainHeightAt);
@@ -1960,7 +1961,6 @@ class FrogWizardGame {
       unit.visual.rotation.z = Math.sin(motion * 0.5) * (moving ? 0.018 : 0.006);
     }
 
-    const siegeUnits = [...this.siege.attackers, ...this.siege.defenders];
     if (!this.siege.outcome) {
       syncSiegeCrowdUnits(siegeUnits);
       return;
