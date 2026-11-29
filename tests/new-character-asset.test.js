@@ -191,24 +191,76 @@ test('Hat and Head use opaque materials so transparent sorting cannot hide the h
   }
 });
 
-test('Book is attached to the animated torso bone, not the character root', () => {
+test('Book is attached directly to the hand opposite the Staff', () => {
   const { json } = readGlb(assetPath);
   const nodes = json.nodes || [];
   const bookIndex = nodes.findIndex(node => node.name === 'Book');
-  const torsoIndex = nodes.findIndex(node => node.name === 'spine.002');
+  const staffIndex = nodes.findIndex(node => node.name === 'Staff');
   assert.ok(bookIndex >= 0, 'Book mesh node must exist');
-  assert.ok(torsoIndex >= 0, 'torso bone spine.002 must exist');
+  assert.ok(staffIndex >= 0, 'Staff mesh node must exist');
 
   const parents = new Map();
   nodes.forEach((node, parentIndex) => {
     for (const childIndex of node.children || []) parents.set(childIndex, parentIndex);
   });
+  const staffParentName = nodes[parents.get(staffIndex)]?.name || '';
+  const staffSide = staffParentName.match(/^hand\.([LR])$/i)?.[1];
+  assert.ok(staffSide, 'Staff must be attached to a valid hand bone (parent: ' + (staffParentName || 'none') + ')');
+
+  const freeSide = staffSide === 'L' ? 'R' : 'L';
+  const expectedHandIndex = nodes.findIndex(node => node.name === 'hand.' + freeSide);
+  assert.ok(expectedHandIndex >= 0, 'free hand bone must exist');
   assert.equal(
     parents.get(bookIndex),
-    torsoIndex,
-    'Book must be a child of spine.002 so it follows torso motion'
+    expectedHandIndex,
+    'Book must be held by the hand opposite the Staff, not attached to the torso'
   );
-  assert.equal(nodes[bookIndex].skin, undefined, 'Book should remain a rigid bone-parented accessory');
+  assert.equal(nodes[bookIndex].skin, undefined, 'Book should remain a rigid bone-parented prop');
+});
+
+test('Book hand fingers keep a curled grip in all five animation clips', () => {
+  const glb = readGlb(assetPath);
+  const { json } = glb;
+  const nodes = json.nodes || [];
+  const parents = new Map();
+  nodes.forEach((node, parentIndex) => {
+    for (const childIndex of node.children || []) parents.set(childIndex, parentIndex);
+  });
+
+  const staffIndex = nodes.findIndex(node => node.name === 'Staff');
+  const staffParentName = nodes[parents.get(staffIndex)]?.name || '';
+  const staffSide = staffParentName.match(/^hand\.([LR])$/i)?.[1];
+  assert.ok(staffSide, 'Staff hand side must be identifiable (parent: ' + (staffParentName || 'none') + ')');
+  const bookSide = staffSide === 'L' ? 'R' : 'L';
+  const fingerNames = ['001', '003', '005', '007'];
+
+  for (const clipName of requiredAnimations) {
+    const animation = json.animations.find(item => item.name === clipName);
+    assert.ok(animation, clipName + ' clip must exist');
+    let curledCount = 0;
+
+    for (const suffix of fingerNames) {
+      const fingerName = 'hand.' + bookSide + '.' + suffix;
+      const fingerIndex = nodes.findIndex(node => node.name === fingerName);
+      assert.ok(fingerIndex >= 0, fingerName + ' joint must exist');
+      const channel = animation.channels.find(item =>
+        item.target.node === fingerIndex && item.target.path === 'rotation'
+      );
+      assert.ok(channel, fingerName + ' must have an animated book-grip track in ' + clipName);
+
+      const rotations = readFloatAccessor(glb, animation.samplers[channel.sampler].output);
+      const restRotation = nodes[fingerIndex].rotation || [0, 0, 0, 1];
+      const deviation = Math.max(...rotations.map(rotation =>
+        quaternionAngleDegrees(rotation, restRotation)
+      ));
+      if (deviation > 40) curledCount += 1;
+    }
+
+    assert.ok(
+      curledCount >= 4,
+      clipName + ' must keep at least four book-hand fingers firmly flexed around the book (got ' + curledCount + ')'
+    );
+  }
 });
 
 test('Hat and Book transforms remain finite and non-degenerate', () => {

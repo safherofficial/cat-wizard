@@ -252,31 +252,31 @@ def evaluated_palm_center(hand_meshes, armature, hand_side):
     }
 
 
-def staff_long_axis_world(primary_staff):
-    local_bounds = [Vector(corner) for corner in primary_staff.bound_box]
+def prop_long_axis_world(prop):
+    local_bounds = [Vector(corner) for corner in prop.bound_box]
     local_min = Vector(tuple(min(point[i] for point in local_bounds) for i in range(3)))
     local_max = Vector(tuple(max(point[i] for point in local_bounds) for i in range(3)))
     local_size = local_max - local_min
     axis_index = max(range(3), key=lambda index: local_size[index])
     if local_size[axis_index] <= 1e-5:
-        raise RuntimeError("The Staff mesh has no measurable long axis.")
+        raise RuntimeError(f"{prop.name} has no measurable long axis.")
     local_axis = Vector((0.0, 0.0, 0.0))
     local_axis[axis_index] = 1.0
-    return (primary_staff.matrix_world.to_3x3() @ local_axis).normalized()
+    return (prop.matrix_world.to_3x3() @ local_axis).normalized()
 
 
-def curl_fingers_toward_staff(armature, hand_meshes, primary_staff, hand_side):
-    # The Staff's intended line runs through the palm centre. Curl each finger
-    # toward that line so the hand actually closes around the shaft instead of
-    # merely placing an open palm beside it.
+def curl_fingers_toward_prop_axis(armature, hand_meshes, prop, hand_side, curl_strength=1.0):
+    # Curl each finger chain toward the long axis of the prop passing through
+    # the palm. The same geometry-based grip works for the Staff shaft and the
+    # Book spine, while each hand retains its own captured pose.
     palm_center, palm_source = evaluated_palm_center(hand_meshes, armature, hand_side)
-    staff_axis = staff_long_axis_world(primary_staff)
+    prop_axis = prop_long_axis_world(prop)
     chains = (
-        (f"hand.{hand_side}.001", f"hand.{hand_side}.002", 34.0, 42.0),
-        (f"hand.{hand_side}.003", f"hand.{hand_side}.004", 34.0, 42.0),
-        (f"hand.{hand_side}.005", f"hand.{hand_side}.006", 34.0, 42.0),
-        (f"hand.{hand_side}.007", f"hand.{hand_side}.008", 34.0, 42.0),
-        (f"hand.{hand_side}.009", f"hand.{hand_side}.010", 28.0, 36.0),
+        (f"hand.{hand_side}.001", f"hand.{hand_side}.002", 34.0 * curl_strength, 42.0 * curl_strength),
+        (f"hand.{hand_side}.003", f"hand.{hand_side}.004", 34.0 * curl_strength, 42.0 * curl_strength),
+        (f"hand.{hand_side}.005", f"hand.{hand_side}.006", 34.0 * curl_strength, 42.0 * curl_strength),
+        (f"hand.{hand_side}.007", f"hand.{hand_side}.008", 34.0 * curl_strength, 42.0 * curl_strength),
+        (f"hand.{hand_side}.009", f"hand.{hand_side}.010", 28.0 * curl_strength, 36.0 * curl_strength),
     )
     applied = []
 
@@ -290,7 +290,7 @@ def curl_fingers_toward_staff(armature, hand_meshes, primary_staff, hand_side):
         base_tail = armature.matrix_world @ base_bone.tail
         base_direction = (base_tail - base_head).normalized()
         base_midpoint = base_head.lerp(base_tail, 0.55)
-        base_axis_point = palm_center + staff_axis * (base_midpoint - palm_center).dot(staff_axis)
+        base_axis_point = palm_center + prop_axis * (base_midpoint - palm_center).dot(prop_axis)
         base_target = base_axis_point - base_midpoint
         base_target -= base_direction * base_target.dot(base_direction)
 
@@ -309,7 +309,7 @@ def curl_fingers_toward_staff(armature, hand_meshes, primary_staff, hand_side):
         middle_tail = armature.matrix_world @ middle_bone.tail
         middle_direction = (middle_tail - middle_head).normalized()
         middle_midpoint = middle_head.lerp(middle_tail, 0.55)
-        middle_axis_point = palm_center + staff_axis * (middle_midpoint - palm_center).dot(staff_axis)
+        middle_axis_point = palm_center + prop_axis * (middle_midpoint - palm_center).dot(prop_axis)
         middle_target = middle_axis_point - middle_midpoint
         middle_target -= middle_direction * middle_target.dot(middle_direction)
 
@@ -338,7 +338,9 @@ def curl_fingers_toward_staff(armature, hand_meshes, primary_staff, hand_side):
     return {
         "hand_side": hand_side,
         "palm_target_source": palm_source,
-        "staff_axis_world": [round(value, 5) for value in staff_axis],
+        "prop_axis_world": [round(value, 5) for value in prop_axis],
+        "prop": prop.name,
+        "curl_strength": round(curl_strength, 3),
         "curled_chains": applied,
     }
 
@@ -434,6 +436,154 @@ def attach_staff_to_hand(staff_objects, primary_staff, hand_meshes, armature, ha
     }
 
 
+def attach_book_to_hand(book_meshes, primary_book, hand_meshes, armature, hand_side):
+    """
+    Put the Book upright in the free hand: its long axis points up, its cover
+    faces forward, and a long spine edge is aligned to the evaluated palm.
+    Rotate around the grip point so the fingers stay exactly on the edge.
+    """
+    hand_bone_name = f"hand.{hand_side}"
+    if armature.pose.bones.get(hand_bone_name) is None:
+        raise RuntimeError(f"Cannot attach the Book: bone {hand_bone_name} is missing.")
+
+    palm_center, palm_source = evaluated_palm_center(hand_meshes, armature, hand_side)
+    local_bounds = [Vector(corner) for corner in primary_book.bound_box]
+    local_min = Vector(tuple(min(point[i] for point in local_bounds) for i in range(3)))
+    local_max = Vector(tuple(max(point[i] for point in local_bounds) for i in range(3)))
+    local_size = local_max - local_min
+    long_axis_index = max(range(3), key=lambda index: local_size[index])
+    if local_size[long_axis_index] <= 1e-5:
+        raise RuntimeError("The Book mesh has no measurable long axis.")
+
+    # Grip the BACK long edge, not the cover-facing edge. Once the book is
+    # turned upright with its cover facing -Y, this puts the palm behind the
+    # cover and lets the fingers curl around the visible spine/edge.
+    cross_axes = [index for index in range(3) if index != long_axis_index]
+    thickness_axis_index = min(cross_axes, key=lambda index: local_size[index])
+    width_axes = [index for index in cross_axes if index != thickness_axis_index]
+    if len(width_axes) != 1:
+        raise RuntimeError("Could not resolve the Book's width and thickness axes.")
+    width_axis_index = width_axes[0]
+    back_thickness_value = local_min[thickness_axis_index]
+    candidates = []
+    for width_side, width_value in (("min", local_min[width_axis_index]), ("max", local_max[width_axis_index])):
+        local_start = local_min.copy()
+        local_end = local_min.copy()
+        local_start[long_axis_index] = local_min[long_axis_index]
+        local_end[long_axis_index] = local_max[long_axis_index]
+        local_start[thickness_axis_index] = back_thickness_value
+        local_end[thickness_axis_index] = back_thickness_value
+        local_start[width_axis_index] = width_value
+        local_end[width_axis_index] = width_value
+
+        world_start = primary_book.matrix_world @ local_start
+        world_end = primary_book.matrix_world @ local_end
+        edge_vector = world_end - world_start
+        edge_length_sq = edge_vector.length_squared
+        if edge_length_sq <= 1e-10:
+            continue
+        edge_t = max(0.0, min(1.0, (palm_center - world_start).dot(edge_vector) / edge_length_sq))
+        closest_world = world_start + edge_vector * edge_t
+        candidates.append({
+            "distance": (palm_center - closest_world).length,
+            "local_point": local_start.lerp(local_end, edge_t),
+            "world_point": closest_world,
+            "edge": f"back_{width_side}",
+            "axis_world": edge_vector.normalized(),
+        })
+
+    if not candidates:
+        raise RuntimeError("Could not resolve a usable long edge on the Book mesh.")
+    selected = min(candidates, key=lambda candidate: candidate["distance"])
+    translation_delta = palm_center - selected["world_point"]
+
+    # The source FBX Book is lying almost flat. Reorient its long edge vertically
+    # and its thin spine/face normal toward the front of the character (-Y).
+    # First align the long axis, then roll around it until the cover faces forward.
+    thickness_axis_index = min(range(3), key=lambda index: local_size[index])
+    local_long_axis = Vector((0.0, 0.0, 0.0))
+    local_long_axis[long_axis_index] = 1.0
+    local_normal_axis = Vector((0.0, 0.0, 0.0))
+    local_normal_axis[thickness_axis_index] = 1.0
+
+    world_basis = primary_book.matrix_world.to_3x3()
+    current_long_axis = (world_basis @ local_long_axis).normalized()
+    current_normal = (world_basis @ local_normal_axis).normalized()
+    target_long_axis = Vector((0.0, 0.0, -1.0))
+    target_front_normal = Vector((0.0, -1.0, 0.0))
+
+    align_long = current_long_axis.rotation_difference(target_long_axis)
+    aligned_normal = align_long @ current_normal
+    aligned_normal -= target_long_axis * aligned_normal.dot(target_long_axis)
+    target_front_normal -= target_long_axis * target_front_normal.dot(target_long_axis)
+    if aligned_normal.length < 1e-5 or target_front_normal.length < 1e-5:
+        raise RuntimeError("Cannot orient the Book cover relative to its grip edge.")
+    aligned_normal.normalize()
+    target_front_normal.normalize()
+    roll_angle = math.atan2(
+        target_long_axis.dot(aligned_normal.cross(target_front_normal)),
+        aligned_normal.dot(target_front_normal)
+    )
+    align_front = Quaternion(target_long_axis, roll_angle)
+    book_rotation_delta = align_front @ align_long
+    rotation_matrix = book_rotation_delta.to_matrix().to_4x4()
+    rotate_around_grip = (
+        Matrix.Translation(palm_center)
+        @ rotation_matrix
+        @ Matrix.Translation(-palm_center)
+    )
+
+    attached_names = []
+    for book in book_meshes:
+        target_world = book.matrix_world.copy()
+        target_world.translation += translation_delta
+        target_world = rotate_around_grip @ target_world
+        book.parent = armature
+        book.parent_type = "BONE"
+        book.parent_bone = hand_bone_name
+        book.matrix_parent_inverse = Matrix.Identity(4)
+        book.matrix_world = target_world
+        attached_names.append(book.name)
+
+    bpy.context.view_layer.update()
+    aligned_grip_world = primary_book.matrix_world @ selected["local_point"]
+    grip_error = (aligned_grip_world - palm_center).length
+    final_long_axis = (primary_book.matrix_world.to_3x3() @ local_long_axis).normalized()
+    final_normal = (primary_book.matrix_world.to_3x3() @ local_normal_axis).normalized()
+    vertical_alignment = abs(final_long_axis.dot(Vector((0.0, 0.0, 1.0))))
+    front_alignment = final_normal.dot(Vector((0.0, -1.0, 0.0)))
+    if grip_error > 0.025:
+        raise RuntimeError(
+            f"Book-to-hand alignment failed: {grip_error:.4f} m error at {hand_bone_name}."
+        )
+    if vertical_alignment < 0.97 or front_alignment < 0.97:
+        raise RuntimeError(
+            "Book orientation is invalid: vertical alignment "
+            f"{vertical_alignment:.4f}, front alignment {front_alignment:.4f}."
+        )
+    for book in book_meshes:
+        if book.parent != armature or book.parent_type != "BONE" or book.parent_bone != hand_bone_name:
+            raise RuntimeError(f"{book.name} failed to attach to {hand_bone_name}.")
+
+    return {
+        "meshes": attached_names,
+        "armature": armature.name,
+        "hand_bone": hand_bone_name,
+        "parent_type": "BONE",
+        "palm_target_source": palm_source,
+        "grip_edge": selected["edge"],
+        "book_long_axis_world": [round(value, 5) for value in final_long_axis],
+        "book_front_normal_world": [round(value, 5) for value in final_normal],
+        "vertical_alignment": round(vertical_alignment, 5),
+        "front_alignment": round(front_alignment, 5),
+        "grip_distance_before_m": round(selected["distance"], 5),
+        "grip_error_m": round(grip_error, 5),
+        "palm_center_world": [round(value, 4) for value in palm_center],
+        "upright_and_front_facing": True,
+        "world_transform_adjusted": True,
+    }
+
+
 def set_bone_sway(armature, bone_name, axis, angle):
     if abs(angle) < 1e-8:
         return
@@ -462,13 +612,20 @@ def key_pose(armature, root, frame, root_location, pose_values, hand_grip_pose):
         pose_values.get("arm_relax_sides")
     )
     staff_side = pose_values.get("staff_side")
-    staff_elbow_bend = float(pose_values.get("staff_elbow_bend", 0.0))
-    if staff_side and abs(staff_elbow_bend) > 1e-4:
-        upper_arm = armature.data.bones.get(f"upper_arm.{staff_side}")
+    staff_elbow_bend = float(pose_values.get("staff_elbow_bend", 42.0))
+    book_side = pose_values.get("book_side")
+    book_elbow_bend = float(pose_values.get("book_elbow_bend", 58.0))
+    for held_side, elbow_bend in (
+        (staff_side, staff_elbow_bend),
+        (book_side, book_elbow_bend)
+    ):
+        if not held_side or abs(elbow_bend) <= 1e-4:
+            continue
+        upper_arm = armature.data.bones.get(f"upper_arm.{held_side}")
         side_sign = 1.0 if upper_arm and upper_arm.head_local.x > 0 else -1.0
         set_bone_sway(
-            armature, f"forearm.{staff_side}", (0, 1, 0),
-            -side_sign * math.radians(staff_elbow_bend)
+            armature, f"forearm.{held_side}", (0, 1, 0),
+            -side_sign * math.radians(elbow_bend)
         )
     set_bone_sway(armature, "spine.002", (1, 0, 0), math.radians(pose_values.get("spine_lean", 0.0)))
     set_bone_sway(armature, "spine.003", (0, 1, 0), math.radians(pose_values.get("spine_twist", 0.0)))
@@ -513,7 +670,7 @@ def add_action_track(obj, action, name, end_frame):
     return track
 
 
-def build_animation(armature, root, name, fps, frames, hand_grip_pose):
+def build_animation(armature, root, name, fps, frames, hand_grip_pose, staff_side, book_side):
     frame_end = frames[-1][0]
     scene = bpy.context.scene
     scene.render.fps = fps
@@ -533,12 +690,17 @@ def build_animation(armature, root, name, fps, frames, hand_grip_pose):
 
     base_root = root.location.copy()
     for frame, bob, values in frames:
+        pose_values = dict(values)
+        pose_values.setdefault("staff_side", staff_side)
+        pose_values.setdefault("staff_elbow_bend", 42.0)
+        pose_values.setdefault("book_side", book_side)
+        pose_values.setdefault("book_elbow_bend", 58.0)
         key_pose(
             armature,
             root,
             frame,
             (base_root.x, base_root.y, base_root.z + bob),
-            values,
+            pose_values,
             hand_grip_pose
         )
         root.keyframe_insert(data_path="location", frame=frame, group="CharacterRoot")
@@ -598,7 +760,9 @@ def build_animation_library(armature, root, staff_side, hand_grip_pose):
 
     end_frames = {}
     for name, frames in clips.items():
-        end_frames[name] = build_animation(armature, root, name, fps, frames, hand_grip_pose)
+        end_frames[name] = build_animation(
+            armature, root, name, fps, frames, hand_grip_pose, staff_side, free_side
+        )
 
     reset_pose(armature)
     root.location.z = 0
@@ -980,24 +1144,34 @@ def main():
     # Resolve which hand is nearest the supplied staff before creating clips.
     staff_objects, primary_staff, staff_side, hand_distances = find_staff_and_hand_side(meshes, armature)
     free_side = "R" if staff_side == "L" else "L"
-    idle_arm_relax = {staff_side: 36.0, free_side: 58.0}
+    book_elbow_bend = 58.0
+    idle_arm_relax = {staff_side: 36.0, free_side: 36.0}
 
-    # Establish the same asymmetric, non-T-pose Idle stance that will be keyed
-    # into the exported animation, then attach the staff to the actual hand bone.
+    # Raise and bend both held-prop arms into a deliberate carrying pose before
+    # measuring the palms. The book hand must no longer dangle beside the hip.
     reset_pose(armature)
     set_arm_relax_pose(armature, 30, side_amounts=idle_arm_relax)
-    upper_arm = armature.data.bones.get(f"upper_arm.{staff_side}")
-    side_sign = 1.0 if upper_arm and upper_arm.head_local.x > 0 else -1.0
-    set_bone_sway(armature, f"forearm.{staff_side}", (0, 1, 0), -side_sign * math.radians(42.0))
+    for held_side, elbow_bend in ((staff_side, 42.0), (free_side, book_elbow_bend)):
+        upper_arm = armature.data.bones.get(f"upper_arm.{held_side}")
+        side_sign = 1.0 if upper_arm and upper_arm.head_local.x > 0 else -1.0
+        set_bone_sway(
+            armature, f"forearm.{held_side}", (0, 1, 0),
+            -side_sign * math.radians(elbow_bend)
+        )
     bpy.context.view_layer.update()
     hand_meshes = [
         obj for obj in meshes
         if obj.vertex_groups.get(f"hand.{staff_side}") is not None
     ]
-    finger_curl = curl_fingers_toward_staff(
+    free_hand_meshes = [
+        obj for obj in meshes
+        if obj.vertex_groups.get(f"hand.{free_side}") is not None
+    ]
+
+    staff_finger_curl = curl_fingers_toward_prop_axis(
         armature, hand_meshes, primary_staff, staff_side
     )
-    hand_grip_pose = capture_hand_grip_pose(armature, staff_side)
+    staff_grip_pose = capture_hand_grip_pose(armature, staff_side)
     bpy.context.view_layer.update()
     staff_attachment = attach_staff_to_hand(
         staff_objects, primary_staff, hand_meshes, armature, staff_side
@@ -1011,14 +1185,26 @@ def main():
     for hat_mesh in hat_meshes:
         hat_rigging.append(rigid_skin_mesh_to_bone(hat_mesh, armature, "spine.006"))
 
-    # The Book is a rigid carried accessory, not a skinned part of the body.
-    # Parent it to the lower torso joint so it follows the character's body
-    # lean/twist and never remains behind as a world/root-level floating prop.
+    # The Book belongs in the hand opposite the Staff. Align one of its long
+    # edges with the evaluated palm and parent it directly to the free hand;
+    # then close that hand's fingers around the book edge in every clip.
     book_meshes = find_named_meshes(meshes, "book")
-    book_attachment = attach_rigid_prop_to_bone(book_meshes, armature, "spine.002")
+    primary_book = next(
+        (obj for obj in book_meshes if obj.name.lower().split(".")[0] == "book"),
+        book_meshes[0]
+    )
+    book_attachment = attach_book_to_hand(
+        book_meshes, primary_book, free_hand_meshes, armature, free_side
+    )
+    # A thick closed book needs a firmer grasp than the narrow Staff shaft:
+    # increase proximal and middle finger flexion so the fingertips wrap its spine.
+    book_finger_curl = curl_fingers_toward_prop_axis(
+        armature, free_hand_meshes, primary_book, free_side, curl_strength=1.7
+    )
+    book_grip_pose = capture_hand_grip_pose(armature, free_side)
+    hand_grip_pose = {**staff_grip_pose, **book_grip_pose}
 
-    # Generate five named clips from the imported skeleton. The captured
-    # finger pose is preserved in every clip so the prop never slips away.
+    # Generate all five clips with a separate stable grip on each prop.
     animation_end_frames = build_animation_library(
         armature, root, staff_side, hand_grip_pose
     )
@@ -1113,9 +1299,9 @@ def main():
             raise RuntimeError(f"Exported GLB is missing Book node {book_mesh.name}.")
         book_parent = parent_by_node.get(book_index)
         book_parent_name = glb["nodes"][book_parent].get("name") if book_parent is not None else None
-        if book_parent_name != "spine.002":
+        if book_parent_name != f"hand.{free_side}":
             raise RuntimeError(
-                f"Exported Book parent is {book_parent_name!r}; expected spine.002."
+                f"Exported Book parent is {book_parent_name!r}; expected hand.{free_side}."
             )
 
     # Capture the Idle action in four directions for a visual audit.
@@ -1165,7 +1351,8 @@ def main():
             },
             "exported_staff_parent": parent_name,
             "idle_arm_relax_degrees": idle_arm_relax,
-            "finger_curl": finger_curl,
+            "staff_finger_curl": staff_finger_curl,
+            "book_finger_curl": book_finger_curl,
             "animated_grip_joint_count": len(hand_grip_pose),
         },
         "blender_version": bpy.app.version_string,
@@ -1174,9 +1361,11 @@ def main():
             "Idle, Walk, Run, Cast and Hit were authored as procedural skeletal clips.",
             "Idle uses a deliberately asymmetric resting stance: the staff arm is relaxed but angled down, and the free arm hangs lower.",
             "The Staff mesh is bone-parented to the nearest humanoid hand and its grip point is aligned to the evaluated palm mesh.",
-            "All five finger chains curl toward the Staff axis and their local rotations are keyed in every animation clip.",
+            "The Book is held in the hand opposite the Staff: its long edge meets the palm, its long axis is upright, and its cover faces forward.",
+            "Both prop-holding arms use a bent-elbow carry pose in all five clips, while both hands retain their captured finger grips.",
+            "Staff fingers keep a relaxed shaft grip; the book hand uses a stronger 1.7x finger curl to wrap around the thick spine in every animation clip.",
             "The Hat is rigidly weighted 100% to the head joint spine.006 to prevent deformation from unrelated torso/arm weights.",
-            "The Book is bone-parented to spine.002 so it follows torso lean and twist instead of remaining attached to the world root.",
+            "The Book is bone-parented directly to the free hand, with its long grip edge aligned to the evaluated palm and finger chains curled around it.",
             "Base-color image from the ZIP was rebound to the FBX BakePainting material and embedded in the GLB.",
             "RGB-only character materials are exported as OPAQUE so transparent object sorting cannot make the Head overdraw the Hat.",
         ],
