@@ -24,60 +24,59 @@ test('the battlefield climbs from the valley floor to a mountain overlook', () =
   assert.ok(castleFloor < 3);
 });
 
-test('the siege fields one million red enemies with compact GPU crowd data', () => {
+test('the siege fields 160 blue soldiers against 3,000 red enemies in three battalions', () => {
   const game = { scene: new THREE.Scene(), props: [], obstacles: [] };
   const arena = buildSiegeArena(game);
 
   assert.equal(arena.attackers.length, 160);
-  assert.equal(arena.defenders.length, 1_000_000);
-  assert.equal(arena.defenders.aliveCount, 1_000_000);
+  assert.equal(arena.defenders.length, 3_000);
   assert.equal(arena.defenders.length, SIEGE_RULES.initialDefenders);
-  assert.equal(arena.defenders.isMassArmy, true);
-  assert.equal(arena.defenders.alive.length, 1_000_000);
-  assert.equal(arena.defenders.visualSampleCount, 50_000);
-  assert.equal(arena.defenders.mesh.count, 50_000);
-  assert.equal(arena.defenders.proxyAliveCounts.length, 50_000);
-  assert.equal(arena.defenders.mesh.parent, game.scene);
-  assert.equal(arena.defenders.aimCollider.parent, game.scene);
   assert.equal(arena.defenseAssets.length, 4);
   assert.equal(arena.counts.defenseValue, 27);
-  assert.equal(arena.defenders.length / arena.attackers.length, 6250);
+  assert.equal(arena.defenders.filter(unit => unit.role === 'infantry').length, 1_000);
+  assert.equal(arena.defenders.filter(unit => unit.role === 'spearman').length, 1_000);
+  assert.equal(arena.defenders.filter(unit => unit.role === 'archer').length, 1_000);
+  assert.equal(arena.defenders.length / arena.attackers.length, 18.75);
 
   assert.equal(game.siege.fallbackCrowd.parent, game.scene);
   assert.equal(game.scene.getObjectByName('SiegeFallbackInstancedCrowd'), game.siege.fallbackCrowd);
+  const redFallbackBodies = game.siege.fallbackCrowd.getObjectByName('SiegeFallbackBodiesRed');
   const blueFallbackBodies = game.siege.fallbackCrowd.getObjectByName('SiegeFallbackBodiesBlue');
+  assert.ok(redFallbackBodies?.isInstancedMesh);
   assert.ok(blueFallbackBodies?.isInstancedMesh);
+  assert.equal(redFallbackBodies.count, 3_000);
   assert.equal(blueFallbackBodies.count, 160);
-  assert.equal(game.siege.fallbackCrowd.getObjectByName('SiegeFallbackBodiesRed'), undefined,
-    'the million-enemy faction must not allocate a second set of per-part instance buffers');
-  assert.ok(arena.attackers.every(unit => unit.group.children.length === 0),
-    'allied ranks stay as light logical transforms until the soldier model is loaded');
+  assert.ok([...arena.attackers, ...arena.defenders].every(unit => unit.group.children.length === 0),
+    'all soldiers remain lightweight logical transforms until the detailed GLB is loaded');
+
   assert.equal(game.siege.attackers, arena.attackers);
   assert.equal(game.siege.defenders, arena.defenders);
-  assert.equal(game.siege.massDefenders, arena.defenders);
-  assert.equal(game.siege.units, arena.attackers,
-    'the regular per-frame simulation list must never contain a million logical soldiers');
+  assert.equal(game.siege.units.length, 3_160);
+  assert.equal(game.siege.defenseAssets, arena.defenseAssets);
 
   for (const asset of arena.defenseAssets) {
-    const bounds = arena.defenders.bounds;
-    const dx = asset.group.position.x < bounds.minX
-      ? bounds.minX - asset.group.position.x
-      : asset.group.position.x > bounds.maxX ? asset.group.position.x - bounds.maxX : 0;
-    const dz = asset.group.position.z < bounds.minZ
-      ? bounds.minZ - asset.group.position.z
-      : asset.group.position.z > bounds.maxZ ? asset.group.position.z - bounds.maxZ : 0;
-    assert.ok(Math.hypot(dx, dz) > 7,
-      'flanking defensive structures must sit outside the mass formation');
+    const nearestSoldier = Math.min(...arena.defenders.map(unit =>
+      Math.hypot(
+        unit.group.position.x - asset.group.position.x,
+        unit.group.position.z - asset.group.position.z
+      )
+    ));
+    assert.ok(nearestSoldier > 7,
+      'flanking defensive structures must not overlap the three dense red battalions');
   }
 
   assert.ok(arena.terrain.geometry.attributes.position.count > 20_000);
   assert.ok(game.meadowTerrainMeshes.includes(arena.terrain));
   assert.ok(arena.attackers.every(unit => unit.alive && unit.group.parent === game.scene));
+  assert.ok(arena.defenders.every(unit => unit.alive && unit.group.parent === game.scene));
 
   const meanZ = units => units.reduce((total, unit) => total + unit.group.position.z, 0) / units.length;
   const alliedLineZ = meanZ(arena.attackers);
-  const enemyFrontZ = arena.defenders.bounds.maxZ;
-  const enemyElevation = siegeTerrainHeightAt(0, enemyFrontZ);
+  const enemyLineZ = meanZ(arena.defenders);
+  const enemyElevation = arena.defenders.reduce(
+    (total, unit) => total + unit.group.position.y, 0
+  ) / arena.defenders.length;
+  const enemyFrontZ = Math.max(...arena.defenders.map(unit => unit.group.position.z));
 
   assert.ok(arena.overlook.z > alliedLineZ);
   const nearestAlly = Math.min(...arena.attackers.map(unit => Math.hypot(
@@ -85,12 +84,12 @@ test('the siege fields one million red enemies with compact GPU crowd data', () 
     unit.group.position.z - arena.overlook.z
   )));
   assert.ok(nearestAlly > 35, 'the wizard remains apart from the allied front line');
-  assert.ok(arena.overlook.z > alliedLineZ);
-  assert.ok(alliedLineZ > enemyFrontZ);
+  assert.ok(alliedLineZ > enemyLineZ);
+  assert.ok(enemyLineZ > arena.castleAnchor.z);
   assert.ok(enemyFrontZ > arena.castleAnchor.z);
   assert.ok(enemyFrontZ - arena.castleAnchor.z >= 20);
-  assert.ok(enemyFrontZ - arena.castleAnchor.z <= 25);
-  assert.ok(alliedLineZ - enemyFrontZ >= 15);
+  assert.ok(enemyFrontZ - arena.castleAnchor.z <= 30);
+  assert.ok(alliedLineZ - enemyFrontZ >= 25);
   assert.ok(alliedLineZ - enemyFrontZ <= 35);
   assert.ok(arena.overlook.y - enemyElevation > 40);
 });
@@ -107,22 +106,20 @@ test('the default wizard view is tilted down over the valley from the mountain r
   assert.equal(SIEGE_CAMERA_FOV, 68);
 });
 
-test('the front rank remains within Fireball range from the elevated attack position', () => {
+test('the entire three-thousand enemy formation remains within Fireball range', () => {
   const game = { scene: new THREE.Scene(), props: [], obstacles: [] };
   const arena = buildSiegeArena(game);
-  const frontCenter = {
-    x: (arena.defenders.bounds.minX + arena.defenders.bounds.maxX) * 0.5,
-    z: arena.defenders.bounds.maxZ
-  };
-  const distance = Math.hypot(
-    frontCenter.x - SIEGE_PLAYER_START.x,
-    frontCenter.z - SIEGE_PLAYER_START.z
-  );
-  assert.ok(distance < SIEGE_RULES.maxAimDistance);
-  assert.ok(SIEGE_RULES.maxAimDistance - distance > 10);
+  const targets = [...arena.attackers, ...arena.defenders, ...arena.defenseAssets];
+  const maximumTargetDistance = Math.max(...targets.map(target => Math.hypot(
+    target.group.position.x - SIEGE_PLAYER_START.x,
+    target.group.position.z - SIEGE_PLAYER_START.z
+  )));
+
+  assert.ok(maximumTargetDistance < SIEGE_RULES.maxAimDistance);
+  assert.ok(SIEGE_RULES.maxAimDistance - maximumTargetDistance > 10);
 });
 
-test('the cinematic camera frame includes representative mass-army bands and the enemy castle', () => {
+test('the cinematic camera frame includes the full three-thousand enemy formation and castle', () => {
   const game = { scene: new THREE.Scene(), props: [], obstacles: [] };
   const arena = buildSiegeArena(game);
   const eyeY = arena.overlook.y + 1.71;
@@ -130,15 +127,19 @@ test('the cinematic camera frame includes representative mass-army bands and the
   const halfVertical = THREE.MathUtils.degToRad(SIEGE_CAMERA_FOV / 2);
   const halfHorizontal = Math.atan(Math.tan(halfVertical) * 1.25);
   const wrap = value => Math.atan2(Math.sin(value), Math.cos(value));
-  const targets = [
-    ...arena.attackers.map(unit => ({
-      x: unit.group.position.x,
-      y: unit.group.position.y + 1.55,
-      z: unit.group.position.z
+  const targets = [...arena.attackers, ...arena.defenders].map(unit => ({
+    x: unit.group.position.x,
+    y: unit.group.position.y + 1.55,
+    z: unit.group.position.z
+  })).concat([
+    ...arena.defenseAssets.map(asset => ({
+      x: asset.group.position.x,
+      y: asset.group.position.y + asset.height,
+      z: asset.group.position.z
     })),
-    ...arena.defenders.getSilhouetteSamples()
-  ].concat([
-    ...[-6.35, 6.35].map(x => ({ x, y: siegeTerrainHeightAt(x, -106.65) + 9.5, z: -106.65 })),
+    ...[-6.35, 6.35].map(x => ({
+      x, y: siegeTerrainHeightAt(x, -106.65) + 9.5, z: -106.65
+    })),
     { x: 0, y: siegeTerrainHeightAt(0, -112) + 8.4, z: -112 }
   ]);
   const offsets = targets.map(target => {
@@ -150,6 +151,7 @@ test('the cinematic camera frame includes representative mass-army bands and the
       pitch: Math.abs(-Math.atan2(eyeY - target.y, distance) - viewPitch)
     };
   });
+
   assert.ok(Math.max(...offsets.map(value => value.yaw)) < halfHorizontal - THREE.MathUtils.degToRad(2));
   assert.ok(Math.max(...offsets.map(value => value.pitch)) < halfVertical - THREE.MathUtils.degToRad(2));
 });
@@ -168,7 +170,7 @@ test('the wizard occupies a natural elevated knoll, not a blocking man-made plat
     'the wizard position must not contain the blue ground ring');
 });
 
-test('terrain line of sight from the hill crest clears allied ranks and mass-army silhouettes', () => {
+test('terrain line of sight from the hill crest clears both armies and castle silhouettes', () => {
   const game = { scene: new THREE.Scene(), props: [], obstacles: [] };
   const arena = buildSiegeArena(game);
   const eye = {
@@ -176,20 +178,19 @@ test('terrain line of sight from the hill crest clears allied ranks and mass-arm
     y: arena.overlook.y + 1.62,
     z: SIEGE_PLAYER_START.z
   };
-  const targets = [
-    ...arena.attackers.map(unit => ({
-      x: unit.group.position.x,
-      y: unit.group.position.y + 1.55,
-      z: unit.group.position.z
-    })),
-    ...arena.defenders.getSilhouetteSamples()
-  ].concat([
+  const targets = [...arena.attackers, ...arena.defenders].map(unit => ({
+    x: unit.group.position.x,
+    y: unit.group.position.y + 1.55,
+    z: unit.group.position.z
+  })).concat([
     ...arena.defenseAssets.map(asset => ({
       x: asset.group.position.x,
       y: asset.group.position.y + asset.height,
       z: asset.group.position.z
     })),
-    ...[-6.35, 6.35].map(x => ({ x, y: siegeTerrainHeightAt(x, -106.65) + 9.5, z: -106.65 })),
+    ...[-6.35, 6.35].map(x => ({
+      x, y: siegeTerrainHeightAt(x, -106.65) + 9.5, z: -106.65
+    })),
     { x: 0, y: siegeTerrainHeightAt(0, -112) + 8.4, z: -112 }
   ]);
   const clearances = targets.map(target => {
@@ -203,9 +204,9 @@ test('terrain line of sight from the hill crest clears allied ranks and mass-arm
     }
     return minimum;
   });
-  assert.equal(clearances.length, 160 + 9 + 4 + 2 + 1);
+  assert.equal(clearances.length, 160 + 3_000 + 4 + 2 + 1);
   assert.ok(clearances.every(clearance => clearance > 0.5),
-    'foreground ridge must not hide the visible portion of the armies or castle silhouette');
+    'the foreground ridge must not hide either army or the enemy castle silhouette');
 });
 
 test('the battlefield has dusty earth and clear blue/red faction standards', () => {
