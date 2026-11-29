@@ -83,10 +83,23 @@ def bind_character_texture(texture_path):
         texture_node.interpolation = "Linear"
         texture_node.extension = "REPEAT"
         material.node_tree.links.new(texture_node.outputs["Color"], principled.inputs["Base Color"])
-        if "Alpha" in principled.inputs and image.channels == 4:
-            material.node_tree.links.new(texture_node.outputs["Alpha"], principled.inputs["Alpha"])
+
+        # The supplied character base-color image is RGB, not RGBA. FBX import
+        # can leave an unrelated transparency connection on Principled Alpha,
+        # causing Blender's glTF exporter to mark this opaque material as BLEND.
+        # Remove that stale connection; preserve real alpha only for RGBA input.
+        alpha_socket = principled.inputs.get("Alpha")
+        if alpha_socket:
+            for link in list(alpha_socket.links):
+                material.node_tree.links.remove(link)
+            alpha_socket.default_value = 1.0
+        if image.channels == 4 and alpha_socket:
+            material.node_tree.links.new(texture_node.outputs["Alpha"], alpha_socket)
             if hasattr(material, "blend_method"):
                 material.blend_method = "CLIP"
+        elif hasattr(material, "blend_method"):
+            material.blend_method = "OPAQUE"
+
         principled.inputs["Roughness"].default_value = 0.82
         assigned.append(material.name)
 
@@ -822,6 +835,107 @@ def audit_mesh_objects(meshes):
     return records
 
 
+
+def normalize_opaque_rgb_glb_materials(path, material_names):
+    """
+    Remove erroneous BLEND mode from materials whose embedded base-color PNG
+    is RGB-only. This is important for the wizard's intersecting Head and Hat
+    meshes: transparent sorting with depthWrite disabled can make the head
+    overdraw the hat as the camera moves, despite correct geometry and rigging.
+    """
+    source = Path(path).read_bytes()
+    if source[:4] != b"glTF":
+        raise RuntimeError("Cannot normalize materials: output is not a GLB.")
+    version, total_length = struct.unpack_from("<II", source, 4)
+    if version != 2 or total_length != len(source):
+        raise RuntimeError("Cannot normalize materials: invalid GLB header.")
+
+    chunks = []
+    offset = 12
+    document = None
+    binary = None
+    while offset + 8 <= len(source):
+        length, chunk_type = struct.unpack_from("<II", source, offset)
+        start = offset + 8
+        end = start + length
+        if end > len(source):
+            raise RuntimeError("Cannot normalize materials: GLB chunk exceeds file bounds.")
+        payload = source[start:end]
+        chunks.append((chunk_type, payload))
+        if chunk_type == 0x4E4F534A:
+            document = json.loads(payload.decode("utf-8").rstrip(" \t\r\n\0"))
+        elif chunk_type == 0x004E4942:
+            binary = payload
+        offset = end
+
+    if document is None or binary is None:
+        raise RuntimeError("Cannot normalize materials: missing GLB JSON or BIN chunk.")
+
+    requested_names = set(material_names)
+    updated = []
+    textures = document.get("textures", [])
+    images = document.get("images", [])
+    views = document.get("bufferViews", [])
+
+    for material in document.get("materials", []):
+        if material.get("name") not in requested_names:
+            continue
+        pbr = material.get("pbrMetallicRoughness", {})
+        base_texture = pbr.get("baseColorTexture", {})
+        texture_index = base_texture.get("index")
+        if texture_index is None or texture_index >= len(textures):
+            raise RuntimeError(
+                f"Material {material.get('name')} has no embedded base-color texture."
+            )
+        image_index = textures[texture_index].get("source")
+        if image_index is None or image_index >= len(images):
+            raise RuntimeError(
+                f"Material {material.get('name')} has no embedded base-color image."
+            )
+        image = images[image_index]
+        view_index = image.get("bufferView")
+        if image.get("mimeType") != "image/png" or view_index is None or view_index >= len(views):
+            raise RuntimeError(
+                f"Material {material.get('name')} image is not an embedded PNG buffer view."
+            )
+        view = views[view_index]
+        image_start = view.get("byteOffset", 0)
+        image_end = image_start + view["byteLength"]
+        png = binary[image_start:image_end]
+        if len(png) < 26 or png[:8] != b"\x89PNG\r\n\x1a\n":
+            raise RuntimeError(f"Material {material.get('name')} has an invalid PNG texture.")
+        # PNG IHDR byte 25 is the colour type; 2 means RGB with no alpha channel.
+        if png[25] != 2:
+            raise RuntimeError(
+                f"Material {material.get('name')} is not backed by an RGB-only PNG; "
+                "refusing to strip genuine transparency."
+            )
+
+        material["alphaMode"] = "OPAQUE"
+        material.pop("alphaCutoff", None)
+        updated.append(material.get("name"))
+
+    missing = requested_names.difference(updated)
+    if missing:
+        raise RuntimeError(f"Could not normalize expected opaque materials: {sorted(missing)}.")
+
+    normalized_chunks = []
+    for chunk_type, payload in chunks:
+        if chunk_type == 0x4E4F534A:
+            payload = json.dumps(
+                document, ensure_ascii=False, separators=(",", ":")
+            ).encode("utf-8")
+            payload += b" " * ((-len(payload)) % 4)
+        normalized_chunks.append((chunk_type, payload))
+
+    total_length = 12 + sum(8 + len(payload) for _, payload in normalized_chunks)
+    output = bytearray(b"glTF" + struct.pack("<II", 2, total_length))
+    for chunk_type, payload in normalized_chunks:
+        output.extend(struct.pack("<II", len(payload), chunk_type))
+        output.extend(payload)
+    Path(path).write_bytes(output)
+    return updated
+
 def main():
     args = arguments()
     fbx_path = os.path.abspath(args.fbx)
@@ -941,6 +1055,12 @@ def main():
     }
     bpy.ops.export_scene.gltf(**{key: value for key, value in options.items() if key in allowed})
 
+    # Ensure the RGB-only BakePainting material is truly opaque in glTF.
+    # Otherwise transparent sorting can put the spherical Head over the Hat
+    # depending on camera angle, even though their meshes do not move apart.
+    opaque_materials = normalize_opaque_rgb_glb_materials(
+        output_path, textured_materials
+    )
     glb = glb_json(output_path)
     animation_names = sorted(animation.get("name", "") for animation in glb.get("animations", []))
     required = ["Idle", "Walk", "Run", "Cast", "Hit"]
@@ -1028,6 +1148,11 @@ def main():
             "animation_names": animation_names,
             "animation_sampler_count": sum(len(a.get("samplers", [])) for a in glb.get("animations", [])),
             "embedded_image_count": len(glb.get("images", [])),
+            "material_alpha_modes": {
+                material.get("name", f"Material_{index}"): material.get("alphaMode", "OPAQUE")
+                for index, material in enumerate(glb.get("materials", []))
+            },
+            "opaque_materials_normalized": opaque_materials,
             "required_animation_names": required,
             "animation_end_frames": animation_end_frames,
         },
@@ -1053,6 +1178,7 @@ def main():
             "The Hat is rigidly weighted 100% to the head joint spine.006 to prevent deformation from unrelated torso/arm weights.",
             "The Book is bone-parented to spine.002 so it follows torso lean and twist instead of remaining attached to the world root.",
             "Base-color image from the ZIP was rebound to the FBX BakePainting material and embedded in the GLB.",
+            "RGB-only character materials are exported as OPAQUE so transparent object sorting cannot make the Head overdraw the Hat.",
         ],
     }
     os.makedirs(os.path.dirname(report_path), exist_ok=True)

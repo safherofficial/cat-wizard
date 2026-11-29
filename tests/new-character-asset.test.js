@@ -166,6 +166,31 @@ test('Hat is rigidly skinned to the head joint without stray arm or torso influe
   }
 });
 
+
+test('Hat and Head use opaque materials so transparent sorting cannot hide the hat', () => {
+  const { json } = readGlb(assetPath);
+  const nodes = json.nodes || [];
+  const materials = json.materials || [];
+
+  for (const meshName of ['Hat', 'Head']) {
+    const node = nodes.find(item => item.name === meshName);
+    assert.ok(node, meshName + ' mesh node must exist');
+    const mesh = json.meshes[node.mesh];
+    assert.ok(mesh?.primitives?.length > 0, meshName + ' must contain renderable geometry');
+
+    for (const primitive of mesh.primitives) {
+      assert.ok(Number.isInteger(primitive.material), meshName + ' primitive must have an explicit material');
+      const material = materials[primitive.material];
+      assert.ok(material, meshName + ' material must exist');
+      assert.equal(
+        material.alphaMode || 'OPAQUE',
+        'OPAQUE',
+        meshName + ' must use depth-tested opaque rendering, not camera-angle-dependent BLEND sorting'
+      );
+    }
+  }
+});
+
 test('Book is attached to the animated torso bone, not the character root', () => {
   const { json } = readGlb(assetPath);
   const nodes = json.nodes || [];

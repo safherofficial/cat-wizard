@@ -6,6 +6,7 @@ on:
       - feat/replace-main-character
       - fix/staff-rigging
       - fix/hat-book-rigging
+      - fix/hat-transparent-depth-sorting
   workflow_dispatch:
 
 permissions:
