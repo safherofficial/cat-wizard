@@ -1073,6 +1073,30 @@ class FrogWizardGame {
     });
     this.spellVFX.emit('Fireball', new THREE.Vector3(point.x, point.y + 0.12, point.z));
     const blastRadius = this.siege ? SIEGE_RULES.blastRadius : FIREBALL_BURN.blastRadius;
+
+    // A second, broader ring gives the impact a readable pressure front.
+    const shockwave = new THREE.Mesh(
+      new THREE.TorusGeometry(0.48, 0.035, 7, 56),
+      new THREE.MeshBasicMaterial({
+        color: '#ffc978',
+        transparent: true,
+        opacity: 0.72,
+        depthWrite: false,
+        toneMapped: false
+      })
+    );
+    shockwave.rotation.x = Math.PI / 2;
+    shockwave.position.set(point.x, point.y + 0.16, point.z);
+    this.scene.add(shockwave);
+    this.effects.push({
+      kind: 'ring',
+      object: shockwave,
+      age: 0,
+      duration: 0.82,
+      scale: blastRadius * 1.72
+    });
+
+    this.spellVFX.emit('FireballSmoke', new THREE.Vector3(point.x, point.y + 0.22, point.z));
     this.props.forEach(prop => {
       if (prop.destroyed) return;
       const distance = dist(prop.group.position, { x: point.x, z: point.z });
@@ -1471,7 +1495,7 @@ class FrogWizardGame {
         if (tangent.lengthSq() > 1e-8) {
           effect.object.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1), tangent.normalize());
         }
-        updateFireballVisual(THREE, effect.object, sampleAge);
+        updateFireballVisual(THREE, effect.object, sampleAge, this.camera);
         effect.trail?.setPosition(visualPosition);
         if (impactPoint) {
           effect.trail?.finish();

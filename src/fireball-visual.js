@@ -1,3 +1,143 @@
+
+const FIREBALL_VOLUME_VERTEX = `
+// Three.js ShaderMaterial provides position, modelViewMatrix and projectionMatrix.
+uniform vec3 uCameraLocal;
+out vec3 vLocalPosition;
+flat out vec3 vCameraLocal;
+
+void main() {
+  vLocalPosition = position;
+  vCameraLocal = uCameraLocal;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}
+`;
+
+const FIREBALL_VOLUME_FRAGMENT = `
+precision highp float;
+precision highp int;
+
+uniform float uTime;
+uniform float uIntensity;
+in vec3 vLocalPosition;
+flat in vec3 vCameraLocal;
+out vec4 outColor;
+
+float hash31(vec3 p) {
+  p = fract(p * 0.1031);
+  p += dot(p, p.yzx + 33.33);
+  return fract((p.x + p.y) * p.z);
+}
+
+float valueNoise(vec3 p) {
+  vec3 i = floor(p);
+  vec3 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+
+  float n000 = hash31(i);
+  float n100 = hash31(i + vec3(1.0, 0.0, 0.0));
+  float n010 = hash31(i + vec3(0.0, 1.0, 0.0));
+  float n110 = hash31(i + vec3(1.0, 1.0, 0.0));
+  float n001 = hash31(i + vec3(0.0, 0.0, 1.0));
+  float n101 = hash31(i + vec3(1.0, 0.0, 1.0));
+  float n011 = hash31(i + vec3(0.0, 1.0, 1.0));
+  float n111 = hash31(i + vec3(1.0, 1.0, 1.0));
+
+  float x00 = mix(n000, n100, f.x);
+  float x10 = mix(n010, n110, f.x);
+  float x01 = mix(n001, n101, f.x);
+  float x11 = mix(n011, n111, f.x);
+  return mix(mix(x00, x10, f.y), mix(x01, x11, f.y), f.z);
+}
+
+void main() {
+  vec3 rayOrigin = vCameraLocal;
+  vec3 rayDirection = normalize(vLocalPosition - rayOrigin);
+  vec3 safeDirection = vec3(
+    abs(rayDirection.x) < 0.0001 ? (rayDirection.x < 0.0 ? -0.0001 : 0.0001) : rayDirection.x,
+    abs(rayDirection.y) < 0.0001 ? (rayDirection.y < 0.0 ? -0.0001 : 0.0001) : rayDirection.y,
+    abs(rayDirection.z) < 0.0001 ? (rayDirection.z < 0.0 ? -0.0001 : 0.0001) : rayDirection.z
+  );
+
+  vec3 boxMin = vec3(-0.5);
+  vec3 boxMax = vec3(0.5);
+  vec3 t0 = (boxMin - rayOrigin) / safeDirection;
+  vec3 t1 = (boxMax - rayOrigin) / safeDirection;
+  vec3 tMin = min(t0, t1);
+  vec3 tMax = max(t0, t1);
+  float rayStart = max(max(tMin.x, tMin.y), max(tMin.z, 0.0));
+  float rayEnd = min(min(tMax.x, tMax.y), tMax.z);
+  rayEnd = min(rayEnd, length(vLocalPosition - rayOrigin) + 0.002);
+
+  if (rayEnd <= rayStart) discard;
+
+  const int STEPS = 18;
+  float rayLength = rayEnd - rayStart;
+  float accumulatedAlpha = 0.0;
+  vec3 accumulatedColor = vec3(0.0);
+
+  for (int stepIndex = 0; stepIndex < STEPS; stepIndex++) {
+    float distanceAlongRay = rayStart + (float(stepIndex) + 0.5) * rayLength / float(STEPS);
+    vec3 p = rayOrigin + rayDirection * distanceAlongRay;
+
+    // The front is a dense incandescent body; the back tapers into a turbulent flame tail.
+    float tail = clamp((0.24 - p.z) / 0.76, 0.0, 1.0);
+    float radius = 0.035 + 0.33 * sqrt(max(1.0 - tail * 0.94, 0.035));
+    float broadNoise = valueNoise(p * vec3(8.0, 8.0, 5.0) - vec3(0.0, uTime * 0.55, uTime * 1.8));
+    float fineNoise = valueNoise(p * vec3(17.0, 17.0, 11.0) - vec3(0.0, uTime * 1.15, uTime * 3.1));
+    float edgeNoise = (broadNoise - 0.5) * 0.09 + (fineNoise - 0.5) * 0.025;
+
+    float radialDistance = length(p.xy);
+    float boundary = radius + edgeNoise - radialDistance;
+    float frontFade = 1.0 - smoothstep(0.30, 0.50, p.z);
+    float tailFade = smoothstep(-0.50, -0.40, p.z);
+    float density = smoothstep(-0.075, 0.07, boundary) * frontFade * tailFade;
+    density *= 0.72 + 0.28 * broadNoise;
+
+    float radialRatio = radialDistance / max(radius, 0.001);
+    float hotCore = 1.0 - smoothstep(0.15, 0.92, radialRatio);
+    float flicker = 0.88 + 0.12 * sin(uTime * 24.0 + p.z * 31.0 + broadNoise * 5.0);
+    vec3 orange = vec3(1.0, 0.12, 0.008);
+    vec3 gold = vec3(1.0, 0.53, 0.06);
+    vec3 whiteHot = vec3(1.0, 0.96, 0.72);
+    vec3 flameColor = mix(orange, gold, smoothstep(0.25, 0.95, broadNoise));
+    flameColor = mix(flameColor, whiteHot, hotCore * 0.86);
+
+    float sampleAlpha = clamp(density * 0.18 * flicker * uIntensity, 0.0, 0.34);
+    accumulatedColor += (1.0 - accumulatedAlpha) * flameColor * sampleAlpha * 2.35;
+    accumulatedAlpha += (1.0 - accumulatedAlpha) * sampleAlpha;
+  }
+
+  if (accumulatedAlpha < 0.008) discard;
+  outColor = vec4(accumulatedColor, accumulatedAlpha);
+}
+`;
+
+function createVolumetricFlame(THREE) {
+  const material = new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3,
+    uniforms: {
+      uTime: { value: 0 },
+      uIntensity: { value: 1 },
+      uCameraLocal: { value: new THREE.Vector3(0, 0, -3) }
+    },
+    vertexShader: FIREBALL_VOLUME_VERTEX,
+    fragmentShader: FIREBALL_VOLUME_FRAGMENT,
+    side: THREE.BackSide,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthTest: true,
+    depthWrite: false,
+    toneMapped: false
+  });
+  const volume = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), material);
+  volume.name = 'FireballRaymarchedFlame';
+  volume.scale.set(0.74, 0.74, 1.55);
+  volume.position.z = -0.035;
+  volume.renderOrder = 10;
+  volume.frustumCulled = false;
+  return volume;
+}
+
 const FLAME_RING_PROFILE = Object.freeze([
   [0.00, 0.042, 0.000],
   [0.11, 0.125, 0.000],
@@ -155,6 +295,11 @@ export function createFireballVisual(THREE, glowTexture) {
   const fireball = new THREE.Group();
   fireball.name = 'IncandescentFireball';
 
+  // Compact raymarched volume: the GLSL implementation is purpose-built for
+  // this renderer and stays independent from Ultra Elements' larger FX engine.
+  const flameVolume = createVolumetricFlame(THREE);
+  fireball.add(flameVolume);
+
   const outerGlow = new THREE.Sprite(new THREE.SpriteMaterial({
     map: glowTexture,
     color: '#ff4714',
@@ -281,6 +426,10 @@ export function createFireballVisual(THREE, glowTexture) {
     outerGlow,
     innerGlow,
     light,
+    flameVolume,
+    inverseWorld: new THREE.Matrix4(),
+    cameraWorld: new THREE.Vector3(),
+    cameraLocal: new THREE.Vector3(),
     dummy: new THREE.Object3D()
   };
 
@@ -288,11 +437,22 @@ export function createFireballVisual(THREE, glowTexture) {
   return fireball;
 }
 
-export function updateFireballVisual(THREE, fireball, elapsed) {
+export function updateFireballVisual(THREE, fireball, elapsed, camera = null) {
   const visual = fireball?.userData?.fireballVisual;
   if (!visual) return;
 
   const { dummy } = visual;
+  const volumeUniforms = visual.flameVolume.material.uniforms;
+  volumeUniforms.uTime.value = elapsed;
+  volumeUniforms.uIntensity.value = 0.94 + Math.sin(elapsed * 17.0) * 0.06;
+  if (camera?.isCamera) {
+    visual.flameVolume.updateWorldMatrix(true, false);
+    camera.getWorldPosition(visual.cameraWorld);
+    visual.inverseWorld.copy(visual.flameVolume.matrixWorld).invert();
+    visual.cameraLocal.copy(visual.cameraWorld).applyMatrix4(visual.inverseWorld);
+    volumeUniforms.uCameraLocal.value.copy(visual.cameraLocal);
+  }
+
   visual.flameBases.forEach((base, index) => {
     const flicker = 1 + Math.sin(elapsed * (15 + index % 5) + base.phase) * base.strength;
     const flutter = Math.sin(elapsed * 12.5 + base.phase) * (base.layer === 'inner' ? 0.022 : 0.038);
@@ -357,5 +517,8 @@ export const FIREBALL_VISUAL_SPEC = Object.freeze({
   hasLayeredFlames: true,
   hasTrailingFlames: true,
   additiveFlameRendering: true,
-  instancedAnimation: true
+  instancedAnimation: true,
+  hasVolumetricFlame: true,
+  volumetricRaymarchSteps: 18,
+  proceduralTurbulenceLayers: 2
 });

@@ -23,12 +23,13 @@ function createParticleTexture(THREE) {
   const context = canvas.getContext('2d');
   if (!context) throw new Error('Unable to create the procedural spell particle texture.');
 
+  // Keep the particle mask neutral so each spell preset controls its own colour.
   const gradient = context.createRadialGradient(64, 64, 0, 64, 64, 64);
   gradient.addColorStop(0, 'rgba(255,255,255,1)');
-  gradient.addColorStop(.12, 'rgba(255,255,255,.98)');
-  gradient.addColorStop(.32, 'rgba(220,244,255,.58)');
-  gradient.addColorStop(.66, 'rgba(127,196,255,.13)');
-  gradient.addColorStop(1, 'rgba(75,145,255,0)');
+  gradient.addColorStop(.18, 'rgba(255,255,255,.92)');
+  gradient.addColorStop(.42, 'rgba(255,255,255,.42)');
+  gradient.addColorStop(.72, 'rgba(255,255,255,.09)');
+  gradient.addColorStop(1, 'rgba(255,255,255,0)');
   context.fillStyle = gradient;
   context.fillRect(0, 0, 128, 128);
 
