@@ -21,3 +21,64 @@ test('recognizes reversed, rotated and scaled versions of every glyph',()=>{
     assert.equal(rotated?.spell,name,name+' should survive translation, scale and rotation');
   }
 });
+
+test('recognizes hand-drawn glyphs with small pointer jitter and sparse sampling', () => {
+  for (const [name, points] of Object.entries(samples)) {
+    const jittered = points.map((point, index) => ({
+      x: point.x + Math.sin(index * 2.7) * 1.8,
+      y: point.y + Math.cos(index * 3.1) * 1.8
+    }));
+    assert.equal(recognizeGesture(jittered)?.spell, name, name + ' should tolerate pointer jitter');
+
+    // Curved templates have many samples to thin out; polygonal runes already
+    // use their deliberate corner points as the minimal meaningful path.
+    const sparse = name === 'Fireball' || name === 'Gravity'
+      ? points.filter((_, index) => index % 2 === 0 || index === points.length - 1)
+      : points;
+    assert.equal(recognizeGesture(sparse)?.spell, name, name + ' should tolerate sparse samples');
+  }
+});
+
+test('closed glyphs reject an unfinished loop instead of casting on an open arc', () => {
+  const unfinishedCircle = samples.Fireball.slice(0, 55);
+  const result = recognizeGesture(unfinishedCircle);
+  assert.notEqual(result?.spell, 'Fireball');
+});
+
+test('recognition ignores invalid and duplicate pointer samples', () => {
+  const noisyInput = [
+    ...samples.Fireball.slice(0, 20),
+    null,
+    { x: Number.NaN, y: 20 },
+    ...samples.Fireball.slice(19)
+  ];
+  assert.equal(recognizeGesture(noisyInput)?.spell, 'Fireball');
+  assert.equal(recognizeGesture([{ x: 1, y: 1 }, null, { x: 2, y: 2 }]), null);
+});
+
+test('closed glyphs can start at any point around the shape', () => {
+  for (const name of ['Frost', 'Chaos']) {
+    const points = samples[name];
+    const unique = points.slice(0, -1);
+    for (const offset of [1, 2, Math.floor(unique.length / 2), unique.length - 2]) {
+      const rotated = [
+        ...unique.slice(offset),
+        ...unique.slice(0, offset),
+        unique[offset]
+      ];
+      assert.equal(
+        recognizeGesture(rotated)?.spell,
+        name,
+        name + ' should recognize a loop started at point ' + offset
+      );
+    }
+  }
+});
+
+test('closed glyphs tolerate a small mouse release gap but reject an unfinished loop', () => {
+  const almostClosed = samples.Fireball.slice(0, 60);
+  assert.equal(recognizeGesture(almostClosed)?.spell, 'Fireball');
+
+  const unfinished = samples.Fireball.slice(0, 56);
+  assert.notEqual(recognizeGesture(unfinished)?.spell, 'Fireball');
+});

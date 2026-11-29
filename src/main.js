@@ -4,6 +4,7 @@ import { clone as cloneSkinnedModel } from 'three/addons/utils/SkeletonUtils.js'
 import { buildLighting as buildArtLighting, buildArena as buildArtArena, animateWorld } from './world-art.js';
 import { recognizeGesture, SPELLS } from './gesture.js';
 import { gestureTerminationForEvent } from './gesture-session.js';
+import { appendGestureEventPoints } from './gesture-input.js';
 import { createFireballVisual, updateFireballVisual } from './fireball-visual.js';
 import { FIREBALL_BURN, advanceFireBurnState, createFireBurnState, findFireSpreadTarget, isFireballCombustible } from './fireball-mechanics.js';
 import { gestureAimScreenPoint } from './spell-targeting.js';
@@ -477,6 +478,7 @@ class FrogWizardGame {
       if (this.spellPointer === null) {
         this.spellPointer = e.pointerId;
         this.stroke = [{ x: e.clientX, y: e.clientY }];
+        this.canvas.classList.add('drawing-spell');
         this.timeScale = .15;
         this.restore = null;
         this.drawStroke();
@@ -512,11 +514,13 @@ class FrogWizardGame {
         return;
       }
       if (e.pointerId === this.spellPointer) {
-        const previous = this.stroke.at(-1);
-        if (!previous || Math.hypot(e.clientX-previous.x,e.clientY-previous.y)>3) {
-          this.stroke.push({ x:e.clientX, y:e.clientY });
+        const minDistance = e.pointerType === 'mouse' ? 1.1
+          : e.pointerType === 'pen' ? .9
+          : 1.8;
+        if (appendGestureEventPoints(this.stroke, e, { minDistance }) > 0) {
           this.drawStroke();
         }
+        e.preventDefault();
       }
     });
 
@@ -534,8 +538,15 @@ class FrogWizardGame {
 
       if (e.pointerId === this.spellPointer) {
         const termination = gestureTerminationForEvent(e.type);
-        if (termination === 'complete') this.completeGesture();
-        else if (termination === 'cancel') this.cancelGesture(e.type);
+        if (termination === 'complete') {
+          // pointerup can carry the last few pixels after the last pointermove.
+          if (appendGestureEventPoints(this.stroke, e, { minDistance: .1, forceFinal: true }) > 0) {
+            this.drawStroke();
+          }
+          this.completeGesture();
+        } else if (termination === 'cancel') {
+          this.cancelGesture(e.type);
+        }
       }
     };
     this.canvas.addEventListener('pointerup', release);
@@ -640,6 +651,7 @@ class FrogWizardGame {
       this.strokeLine = null;
     }
     this.stroke = [];
+    this.canvas.classList.remove('drawing-spell');
     this.strokeCapacity = 0;
     this.strokeRenderedPoints = 0;
     if (this.aimPreview) this.aimPreview.visible = false;
