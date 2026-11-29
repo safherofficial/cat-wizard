@@ -8,6 +8,7 @@ import { createFireballVisual, updateFireballVisual } from './fireball-visual.js
 import { FIREBALL_BURN, advanceFireBurnState, createFireBurnState, findFireSpreadTarget, isFireballCombustible } from './fireball-mechanics.js';
 import { gestureAimScreenPoint } from './spell-targeting.js';
 import { cameraRelativeMovement } from './camera-controls.js';
+import { disableSkinnedMeshFrustumCulling } from './character-rendering.js';
 import { WorldStreamer, WORLD_RADIUS_METERS } from './world-stream.js';
 import './style.css';
 
@@ -318,6 +319,11 @@ class FrogWizardGame {
           node.frustumCulled = true;
           if (node.geometry && !node.geometry.boundingSphere) node.geometry.computeBoundingSphere();
         });
+
+        // Animated SkinnedMesh bounds can remain tied to the bind pose. Keep
+        // the hat and other deforming character parts renderable at every
+        // camera angle; rigid bone-parented props remain normally culled.
+        disableSkinnedMeshFrustumCulling(model);
 
         const root = new THREE.Group();
         root.name = 'NewWizardCharacterRoot';
