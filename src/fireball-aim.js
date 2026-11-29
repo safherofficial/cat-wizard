@@ -34,3 +34,28 @@ export function directionToTarget(origin, target) {
   if (!Number.isFinite(length) || length < 1e-6) return null;
   return { x: x / length, y: y / length, z: z / length };
 }
+export function ballisticLaunchToTarget(origin, target, referenceSpeed, gravity, maxFlightTime = 3.4) {
+  if (!origin || !target ||
+      ![origin.x, origin.y, origin.z, target.x, target.y, target.z,
+        referenceSpeed, gravity, maxFlightTime].every(Number.isFinite) ||
+      referenceSpeed <= 0 || gravity < 0 || maxFlightTime <= 0) return null;
+
+  const dx = target.x - origin.x;
+  const dy = target.y - origin.y;
+  const dz = target.z - origin.z;
+  const distance = Math.hypot(dx, dy, dz);
+  if (!Number.isFinite(distance) || distance < 1e-4) return null;
+
+  const flightTime = Math.min(distance / referenceSpeed, maxFlightTime);
+  const vx = dx / flightTime;
+  const vy = dy / flightTime + .5 * gravity * flightTime;
+  const vz = dz / flightTime;
+  const speed = Math.hypot(vx, vy, vz);
+  if (!Number.isFinite(speed) || speed < 1e-4) return null;
+
+  return {
+    direction: { x: vx / speed, y: vy / speed, z: vz / speed },
+    speed,
+    flightTime
+  };
+}
