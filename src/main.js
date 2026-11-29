@@ -21,7 +21,7 @@ import './style.css';
 
 const W = 26, D = 15, clamp = (v,a,b) => Math.max(a,Math.min(b,v));
 const MAIN_CHARACTER_MODEL_URL = `${import.meta.env.BASE_URL}assets/new-character.glb`;
-const SIEGE_SOLDIER_MODEL_URL = `${import.meta.env.BASE_URL}assets/soldier.glb`;
+const SIEGE_SOLDIER_MODEL_URL = `${import.meta.env.BASE_URL}assets/soldier-rigged.glb`;
 const rand = (a,b) => a + Math.random() * (b-a);
 const dist = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
 
@@ -1654,6 +1654,7 @@ class FrogWizardGame {
       ragdoll.fadeMaterials.forEach(material => material.dispose());
       ragdoll.fadeMaterials.length = 0;
     }
+    if (ragdoll?.jointStates) ragdoll.jointStates.length = 0;
     unit.group.parent?.remove(unit.group);
     unit.group.visible = false;
     unit.removed = true;

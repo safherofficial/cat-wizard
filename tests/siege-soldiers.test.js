@@ -56,6 +56,7 @@ test('a loaded soldier model replaces every fallback and remains grounded at arm
       assert.ok(unit.visual.userData.siegeHalfExtents.x > 0);
       assert.ok(Math.abs(unit.visual.userData.siegeHalfExtents.y - SOLDIER_MODEL_HEIGHT * 0.5) < 0.001);
       assert.ok(unit.visual.userData.siegeHalfExtents.z > 0);
+      assert.equal(unit.visual.userData.siegeBoneCount, 0, 'plain non-rigged fixtures remain supported');
       assert.equal(unit.group.children.length, 2, 'each troop keeps one ground shadow and one soldier model');
       const meshes = [];
       unit.visual.traverse(node => { if (node.isMesh) meshes.push(node); });
@@ -73,4 +74,45 @@ test('soldier material accent rejects unsupported factions', () => {
     () => applyFactionArmorAccent(THREE, new THREE.MeshStandardMaterial(), 'neutral'),
     { name: 'RangeError' }
   );
+});
+
+
+test('each soldier clone receives its own independent skeletal bones', () => {
+  const source = new THREE.Group();
+  const root = new THREE.Bone();
+  root.name = 'root';
+  const pelvis = new THREE.Bone();
+  pelvis.name = 'pelvis';
+  const upperArm = new THREE.Bone();
+  upperArm.name = 'upper_arm.L';
+  root.add(pelvis);
+  pelvis.add(upperArm);
+  source.add(root);
+  const geometry = new THREE.BoxGeometry(0.8, 2.2, 0.55);
+  const vertexCount = geometry.attributes.position.count;
+  const skinIndices = new Uint16Array(vertexCount * 4);
+  const skinWeights = new Float32Array(vertexCount * 4);
+  for (let index = 0; index < vertexCount; index++) skinWeights[index * 4] = 1;
+  geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndices, 4));
+  geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeights, 4));
+  const skinnedMesh = new THREE.SkinnedMesh(geometry, new THREE.MeshStandardMaterial({ color: '#aaaaaa' }));
+  const skeleton = new THREE.Skeleton([root, pelvis, upperArm]);
+  skinnedMesh.bind(skeleton);
+  source.add(skinnedMesh);
+  source.updateMatrixWorld(true);
+  const attackers = [makeUnit('rigged-ally-1'), makeUnit('rigged-ally-2')];
+  replaceSiegeTroopsWithSoldierModel(THREE, source, attackers, []);
+
+  const first = attackers[0].visual.userData.siegeBones;
+  const second = attackers[1].visual.userData.siegeBones;
+  assert.deepEqual(Object.keys(first).sort(), ['pelvis', 'root', 'upper_arm.L']);
+  assert.notStrictEqual(first.root, second.root, 'soldier roots cannot share pose state');
+  assert.notStrictEqual(first['upper_arm.L'], second['upper_arm.L'], 'one casualty cannot rotate another soldier arm');
+  const clonedSkin = [];
+  attackers[0].visual.traverse(node => { if (node.isSkinnedMesh) clonedSkin.push(node); });
+  assert.equal(clonedSkin.length, 1);
+  assert.equal(clonedSkin[0].frustumCulled, false, 'animated limbs cannot disappear behind stale bind-pose bounds');
+  const secondSkin = [];
+  attackers[1].visual.traverse(node => { if (node.isSkinnedMesh) secondSkin.push(node); });
+  assert.notStrictEqual(clonedSkin[0].skeleton.bones[0], secondSkin[0].skeleton.bones[0]);
 });
