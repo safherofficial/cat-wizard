@@ -300,6 +300,7 @@ export function buildFallbackSiegeCrowd(THREE, scene, attackers, defenders) {
   ];
 
   for (const { faction, units } of factions) {
+    if (!units.length) continue;
     const materials = createFactionFallbackMaterials(THREE, faction);
     const parts = [
       {
