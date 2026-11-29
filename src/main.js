@@ -686,6 +686,7 @@ class FrogWizardGame {
   completeGlyphDrawing(event) {
     if (this.gesturePointer === null) return false;
     this.appendGlyphPointerSamples(event, true);
+    this.renderGlyphStroke();
     const recognition = recognizeGesture(this.gesturePoints);
     this.gesturePointer = null;
     this.canvas.classList.remove('drawing-spell');
