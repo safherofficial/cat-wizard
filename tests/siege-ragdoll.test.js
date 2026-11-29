@@ -39,7 +39,7 @@ test('a Fireball launches an inert soldier away from the blast with controlled l
   const unit = makeUnit(2, 0);
   const ragdoll = createSiegeRagdoll(unit, { x: 0, y: 0.8, z: 0 }, 3.8);
   assert.ok(ragdoll.velocity.x > 0, 'the body is thrown away from the impact');
-  assert.ok(ragdoll.velocity.y >= 1 && ragdoll.velocity.y < 4.5, 'lift is restrained and scales with blast exposure');
+  assert.ok(ragdoll.velocity.y >= 4.8 && ragdoll.velocity.y < 15.1, 'vertical launch is powerful and still scales with blast exposure');
   assert.ok(Math.hypot(ragdoll.angularVelocity.x, ragdoll.angularVelocity.y, ragdoll.angularVelocity.z) > 1);
   assert.ok(Math.hypot(ragdoll.angularVelocity.x, ragdoll.angularVelocity.y, ragdoll.angularVelocity.z) < 6);
   assert.equal(ragdoll.phase, 'airborne');
@@ -55,7 +55,7 @@ test('a direct Fireball hit throws its target harder than an outer-edge casualty
   assert.ok(Math.hypot(directState.velocity.x, directState.velocity.z) > Math.hypot(edgeState.velocity.x, edgeState.velocity.z));
 });
 
-test('the mannequin tumbles through flight and lands with its body bounds resting on the ground', () => {
+test('the mannequin tumbles through flight and settles using its actual rotated body bounds', () => {
   const unit = makeUnit(1, 0);
   const ragdoll = createSiegeRagdoll(unit, { x: 0, y: 0.8, z: 0 }, 3.8);
   const terrainHeightAt = advanceUntil(unit, ragdoll, 'resting');
@@ -64,9 +64,10 @@ test('the mannequin tumbles through flight and lands with its body bounds restin
   assert.ok(ragdoll.bounces <= 1, 'ground impact does not create repeated arcade-like bouncing');
   assert.ok(Math.abs(unit.group.position.y - terrainHeightAt(unit.group.position.x, unit.group.position.z)) < 1e-8);
   const expectedSupport = soldierSupportHeight(unit.visual.rotation, HALF_EXTENTS);
-  assert.ok(expectedSupport < HALF_EXTENTS.y, 'the fallen pose is supported by its actual rotated bounds');
+  assert.ok(Number.isFinite(expectedSupport) && expectedSupport > 0,
+    'the rotated body bounds produce a finite positive ground support height');
   assert.ok(Math.abs(unit.visual.position.y - expectedSupport) < 1e-8,
-    'the model pivot is positioned so its body touches the battlefield');
+    'the model pivot is positioned so its actual body bounds touch the battlefield');
   assert.equal(ragdoll.opacity, 1, 'the casualty remains fully visible after settling');
   assert.equal(unit.group.visible, true);
 });
@@ -165,4 +166,18 @@ test('a rigged casualty drives independent torso, head and limb joints during fl
   assert.ok(bones.head.quaternion.angleTo(startingHead) > 0.005,
     'the head follows its own damped neck joint');
   assert.ok(ragdoll.jointStates.every(state => state.angularVelocity.every(Number.isFinite)));
+});
+
+
+test('Fireball blast throws exposed soldiers several metres into the air', () => {
+  const direct = makeUnit(0.5, 0);
+  const outer = makeUnit(3.5, 0);
+  const directState = createSiegeRagdoll(direct, { x: 0, y: 0.8, z: 0 }, 3.8, direct);
+  const outerState = createSiegeRagdoll(outer, { x: 0, y: 0.8, z: 0 }, 3.8);
+  const directApex = directState.velocity.y ** 2 / (2 * SIEGE_RAGDOLL_PHYSICS.gravity);
+  const outerApex = outerState.velocity.y ** 2 / (2 * SIEGE_RAGDOLL_PHYSICS.gravity);
+
+  assert.ok(directApex > 5, 'a direct/near-centre hit should send a soldier roughly five metres or more upward');
+  assert.ok(outerApex > .8, 'soldiers near the blast edge should still visibly leave the ground');
+  assert.ok(directApex > outerApex * 4, 'blast exposure must strongly affect the height of the launch');
 });

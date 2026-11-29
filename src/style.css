@@ -161,3 +161,63 @@ kbd{border-color:#849d8a6b;background:#fffdf4;color:#405c5c}
 @media(prefers-reduced-motion:reduce){
   .fireball-cinematic-overlay{transition:none}
 }
+
+
+/* Fireball rune ignition: a brief burning seal on successful spell activation. */
+.fireball-glyph{
+  position:absolute;
+  z-index:4;
+  left:50%;
+  top:49%;
+  width:clamp(82px,11vw,132px);
+  aspect-ratio:1;
+  transform:translate(-50%,-50%) scale(.72);
+  opacity:0;
+  pointer-events:none;
+  color:#ff7b2c;
+  filter:drop-shadow(0 0 7px rgba(255,91,28,.8)) drop-shadow(0 0 22px rgba(255,119,35,.48));
+  mix-blend-mode:screen;
+}
+.fireball-glyph svg{display:block;width:100%;height:100%;overflow:visible}
+.fireball-glyph circle,.fireball-glyph path{fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round}
+.fireball-glyph .sigil-ring{stroke:#ffb15a;stroke-width:1.6;stroke-dasharray:290;stroke-dashoffset:290}
+.fireball-glyph .sigil-inner-ring{stroke:#ff6b2b;stroke-width:1;stroke-dasharray:226;stroke-dashoffset:226;opacity:.76}
+.fireball-glyph .sigil-marks{stroke:#ffd18a;stroke-width:2;stroke-dasharray:105;stroke-dashoffset:105;opacity:.9}
+.fireball-glyph .sigil-flame{fill:rgba(255,87,27,.2);stroke:#ff8238;stroke-width:2.4;stroke-dasharray:190;stroke-dashoffset:190}
+.fireball-glyph .sigil-core{fill:rgba(255,226,151,.24);stroke:#fff0b0;stroke-width:1.6;stroke-dasharray:105;stroke-dashoffset:105}
+.fireball-glyph .sigil-base{stroke:#ffb45c;stroke-width:1.7;stroke-dasharray:80;stroke-dashoffset:80}
+.fireball-glyph.is-burning{animation:fireball-sigil-burn 1.62s cubic-bezier(.16,.76,.22,1) forwards}
+.fireball-glyph.is-burning .sigil-ring{animation:fireball-rune-draw .74s ease-out forwards}
+.fireball-glyph.is-burning .sigil-inner-ring{animation:fireball-rune-draw .64s .1s ease-out forwards}
+.fireball-glyph.is-burning .sigil-marks{animation:fireball-rune-draw .56s .2s ease-out forwards}
+.fireball-glyph.is-burning .sigil-flame{animation:fireball-rune-draw .65s .13s ease-out forwards,fireball-flame-flicker .16s .5s infinite alternate}
+.fireball-glyph.is-burning .sigil-core{animation:fireball-rune-draw .48s .28s ease-out forwards,fireball-core-pulse .26s .7s infinite alternate}
+.fireball-glyph.is-burning .sigil-base{animation:fireball-rune-draw .5s .31s ease-out forwards}
+.glyph-embers{position:absolute;inset:0;pointer-events:none}
+.glyph-embers i{position:absolute;left:50%;top:50%;width:4px;height:7px;border-radius:60% 40% 60% 40%;background:#ffcf80;opacity:0;filter:blur(.2px);box-shadow:0 0 8px #ff712a}
+.fireball-glyph.is-burning .glyph-embers i{animation:fireball-ember-rise .9s .28s ease-out infinite}
+.glyph-embers i:nth-child(1){--ember-x:-33px;--ember-y:-43px}
+.glyph-embers i:nth-child(2){--ember-x:35px;--ember-y:-24px;animation-delay:.45s}
+.glyph-embers i:nth-child(3){--ember-x:-25px;--ember-y:39px;animation-delay:.18s}
+.glyph-embers i:nth-child(4){--ember-x:31px;--ember-y:35px;animation-delay:.62s}
+@keyframes fireball-sigil-burn{
+  0%{opacity:0;transform:translate(-50%,-50%) scale(.66);filter:brightness(.7) blur(4px)}
+  15%{opacity:1;transform:translate(-50%,-50%) scale(1.06);filter:brightness(1.8) blur(0)}
+  38%{opacity:.94;transform:translate(-50%,-50%) scale(.98);filter:brightness(1.35)}
+  74%{opacity:.82;transform:translate(-50%,-50%) scale(1.02);filter:brightness(1.1)}
+  100%{opacity:0;transform:translate(-50%,-50%) scale(1.18);filter:brightness(1.8) blur(2px)}
+}
+@keyframes fireball-rune-draw{to{stroke-dashoffset:0}}
+@keyframes fireball-flame-flicker{from{filter:drop-shadow(0 0 5px #ff6026);opacity:.84}to{filter:drop-shadow(0 0 14px #ffac48);opacity:1}}
+@keyframes fireball-core-pulse{from{filter:drop-shadow(0 0 3px #fff0b0)}to{filter:drop-shadow(0 0 11px #ffd36d)}}
+@keyframes fireball-ember-rise{
+  0%{opacity:0;transform:translate(-50%,-50%) scale(.5)}
+  25%{opacity:1}
+  100%{opacity:0;transform:translate(calc(-50% + var(--ember-x)),calc(-50% + var(--ember-y))) scale(1.15)}
+}
+@media(max-width:560px){.fireball-glyph{top:48%;width:82px}}
+@media(prefers-reduced-motion:reduce){
+  .fireball-glyph.is-burning{animation:none;opacity:1;transform:translate(-50%,-50%)}
+  .fireball-glyph.is-burning circle,.fireball-glyph.is-burning path{stroke-dashoffset:0}
+  .fireball-glyph.is-burning .glyph-embers i{animation:none;opacity:.7}
+}
