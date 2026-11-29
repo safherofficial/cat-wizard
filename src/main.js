@@ -5,7 +5,7 @@ import { clone as cloneSkinnedModel } from 'three/addons/utils/SkeletonUtils.js'
 import { buildLighting as buildArtLighting, buildArena as buildArtArena, animateWorld } from './world-art.js';
 import { recognizeGesture } from './gesture.js';
 import { FIREBALL_TRAJECTORY, ballisticPositionAt, findNearestSphereHit } from './fireball-trajectory.js';
-import { glyphScreenCenter, normalizedDeviceCoordinates, directionToTarget } from './fireball-aim.js';
+import { glyphScreenCenter, normalizedDeviceCoordinates, ballisticLaunchToTarget } from './fireball-aim.js';
 import { createFireballVisual, updateFireballVisual } from './fireball-visual.js';
 import { FIREBALL_BURN, advanceFireBurnState, createFireBurnState, findFireSpreadTarget, isFireballCombustible } from './fireball-mechanics.js';
 import { cameraRelativeMovement } from './camera-controls.js';
@@ -701,7 +701,7 @@ class FrogWizardGame {
     this.camera.updateMatrixWorld(true);
     this.aimRaycaster.setFromCamera(new THREE.Vector2(ndc.x, ndc.y), this.camera);
     const ray = this.aimRaycaster.ray;
-    let aimDistance = 110;
+    let aimDistance = FIREBALL_TRAJECTORY.speed * FIREBALL_TRAJECTORY.maxDuration * .88;
 
     // When the ray points down, find where it meets the streamed terrain.
     // Rays toward the skyline use a bounded forward point instead.
@@ -714,19 +714,29 @@ class FrogWizardGame {
           estimate = (this.worldStreamer.getHeightAt(x, z) - ray.origin.y) / ray.direction.y;
         }
         if (Number.isFinite(estimate) && estimate > 0) {
-          aimDistance = THREE.MathUtils.clamp(estimate, 8, 420);
+          aimDistance = THREE.MathUtils.clamp(
+            estimate, 8,
+            FIREBALL_TRAJECTORY.speed * FIREBALL_TRAJECTORY.maxDuration * .88
+          );
         }
       }
     }
 
     const aimPoint = ray.origin.clone().addScaledVector(ray.direction, aimDistance);
     const origin = this.camera.localToWorld(this.staffTipLocal.clone());
-    const aimed = directionToTarget(origin, aimPoint);
-    if (!aimed) {
+    // Compensate gravity so the ballistic arc reaches the point under the glyph,
+    // rather than falling short of it when the screen ray intersects the ground.
+    const launch = ballisticLaunchToTarget(
+      origin, aimPoint, FIREBALL_TRAJECTORY.speed,
+      FIREBALL_TRAJECTORY.gravity, FIREBALL_TRAJECTORY.maxDuration
+    );
+    if (!launch) {
       this.status('Fireball aim unavailable · try drawing the circle again');
       return false;
     }
-    const direction = new THREE.Vector3(aimed.x, aimed.y, aimed.z);
+    const direction = new THREE.Vector3(
+      launch.direction.x, launch.direction.y, launch.direction.z
+    );
     const elevation = Math.atan2(direction.y, Math.hypot(direction.x, direction.z));
 
     const orb = createFireballVisual(THREE, this.glowTexture);
@@ -741,7 +751,7 @@ class FrogWizardGame {
       object: orb,
       origin: origin.clone(),
       direction: direction.clone(),
-      speed: FIREBALL_TRAJECTORY.speed,
+      speed: launch.speed,
       gravity: FIREBALL_TRAJECTORY.gravity,
       maxDuration: FIREBALL_TRAJECTORY.maxDuration,
       duration: FIREBALL_TRAJECTORY.maxDuration,
