@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { clone as cloneSkinnedHierarchy } from 'three/addons/utils/SkeletonUtils.js';
 
 export const SOLDIER_MODEL_HEIGHT = 1.84;
@@ -167,9 +168,12 @@ function createInstancedCrowdForFaction(THREE, scene, template, units) {
     meshes.push(instanced);
 
     units.forEach((unit, index) => {
+      unit.group.updateMatrix();
+      instanced.setMatrixAt(index, unit.group.matrix);
       unit.crowdInstances ||= [];
-      unit.crowdInstances.push({ mesh: instanced, index });
+      unit.crowdInstances.push({ mesh: instanced, index, localMatrix: new THREE.Matrix4() });
     });
+    instanced.instanceMatrix.needsUpdate = true;
   });
   return meshes;
 }
@@ -190,9 +194,18 @@ function createInstancedCrowdShadows(THREE, scene, units, faction) {
   shadows.renderOrder = 1;
   shadows.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   scene.add(shadows);
+  const dummy = new THREE.Object3D();
   units.forEach((unit, index) => {
+    dummy.position.copy(unit.group.position);
+    dummy.position.y += 0.024;
+    dummy.rotation.set(-Math.PI / 2, 0, unit.group.rotation.y);
+    dummy.scale.set(0.76, 0.5, 1);
+    dummy.updateMatrix();
+    shadows.setMatrixAt(index, dummy.matrix);
     unit.crowdShadow = { mesh: shadows, index };
+    unit._crowdShadowDummy = new THREE.Object3D();
   });
+  shadows.instanceMatrix.needsUpdate = true;
   return shadows;
 }
 
@@ -223,17 +236,13 @@ function createFactionFallbackMaterials(THREE, faction) {
   };
 }
 
-function composeCrowdPartMatrix(THREE, unit, position, rotation, scale) {
-  const root = new THREE.Object3D();
-  root.position.copy(unit.group.position);
-  root.rotation.copy(unit.group.rotation);
-  root.updateMatrix();
+function composeCrowdPartMatrix(THREE, position, rotation, scale) {
   const local = new THREE.Object3D();
   local.position.set(position[0], position[1], position[2]);
   local.rotation.set(rotation[0], rotation[1], rotation[2]);
   local.scale.set(scale[0], scale[1], scale[2]);
   local.updateMatrix();
-  return root.matrix.clone().multiply(local.matrix);
+  return local.matrix.clone();
 }
 
 function createFallbackUnitDeathVisual(THREE, unit, materials) {
@@ -325,10 +334,10 @@ export function buildFallbackSiegeCrowd(THREE, scene, attackers, defenders) {
       root.add(mesh);
       units.forEach((unit, index) => {
         unit.crowdInstances ||= [];
-        unit.crowdInstances.push({ mesh, index });
-        mesh.setMatrixAt(index, composeCrowdPartMatrix(
-          THREE, unit, part.position, part.rotation, part.scale
-        ));
+        const localMatrix = composeCrowdPartMatrix(THREE, part.position, part.rotation, part.scale);
+        unit.group.updateMatrix();
+        mesh.setMatrixAt(index, unit.group.matrix.clone().multiply(localMatrix));
+        unit.crowdInstances.push({ mesh, index, localMatrix });
       });
     }
 
@@ -345,39 +354,27 @@ export function buildFallbackSiegeCrowd(THREE, scene, attackers, defenders) {
 /** Synchronize only GPU instance matrices; logical unit transforms remain authoritative. */
 export function syncSiegeCrowdUnits(units = []) {
   const dirty = new Set();
-  const dummy = new (units.find(unit => unit.crowdShadow?.mesh)?.crowdShadow.mesh.constructor
-    ? Object.getPrototypeOf(units.find(unit => unit.crowdShadow?.mesh)?.crowdShadow.mesh).constructor
-    : Object)();
-  // A local transform is composed manually to avoid allocating one Object3D per soldier.
-  const position = { x: 0, y: 0, z: 0 };
-  const rotation = { x: 0, y: 0, z: 0, order: 'XYZ' };
-  const scale = { x: 1, y: 1, z: 1 };
-  const matrix = units.find(unit => unit.crowdShadow?.mesh)?.crowdShadow.mesh.instanceMatrix;
-  const THREE = matrix?.constructor ? null : null;
-  void dummy; void position; void rotation; void scale; void THREE;
-
   for (const unit of units) {
-    if (!unit.alive || !unit.crowdInstances?.length || unit.crowdHidden) continue;
-    unit.group.updateMatrix();
-    for (const ref of unit.crowdInstances) {
-      ref.mesh.setMatrixAt(ref.index, unit.group.matrix);
-      dirty.add(ref.mesh);
+    if (!unit.alive || unit.crowdHidden) continue;
+    if (unit.crowdInstances?.length) {
+      unit.group.updateMatrix();
+      for (const ref of unit.crowdInstances) {
+        const matrix = ref.localMatrix
+          ? unit.group.matrix.clone().multiply(ref.localMatrix)
+          : unit.group.matrix;
+        ref.mesh.setMatrixAt(ref.index, matrix);
+        dirty.add(ref.mesh);
+      }
     }
     const shadow = unit.crowdShadow;
-    if (shadow) {
-      const shadowMatrix = unit.group.matrix.clone();
-      const shadowDummy = unit._crowdShadowDummy;
-      if (shadowDummy) {
-        shadowDummy.position.copy(unit.group.position);
-        shadowDummy.position.y += 0.024;
-        shadowDummy.rotation.set(-Math.PI / 2, 0, unit.group.rotation.y);
-        shadowDummy.scale.set(0.76, 0.5, 1);
-        shadowDummy.updateMatrix();
-        shadow.mesh.setMatrixAt(shadow.index, shadowDummy.matrix);
-      } else {
-        // The helper is installed lazily by the crowd builder below.
-        shadow.mesh.setMatrixAt(shadow.index, shadowMatrix);
-      }
+    if (shadow && unit._crowdShadowDummy) {
+      const dummy = unit._crowdShadowDummy;
+      dummy.position.copy(unit.group.position);
+      dummy.position.y += 0.024;
+      dummy.rotation.set(-Math.PI / 2, 0, unit.group.rotation.y);
+      dummy.scale.set(0.76, 0.5, 1);
+      dummy.updateMatrix();
+      shadow.mesh.setMatrixAt(shadow.index, dummy.matrix);
       dirty.add(shadow.mesh);
     }
   }
@@ -386,17 +383,14 @@ export function syncSiegeCrowdUnits(units = []) {
 
 /** Hide a crowd LOD instance when its logical soldier becomes a casualty. */
 export function hideSiegeCrowdUnit(unit) {
-  const refs = [...(unit?.crowdInstances || [])];
-  if (unit?.crowdShadow) refs.push(unit.crowdShadow);
-  if (!refs.length || !unit) return false;
-  const hidden = new (refs[0].mesh.instanceMatrix.constructor === Object ? Object : refs[0].mesh.instanceMatrix.constructor)();
-  void hidden;
-  const zero = refs[0].mesh.userData.siegeHiddenMatrix ||
-    (refs[0].mesh.userData.siegeHiddenMatrix = new refs[0].mesh.constructor().matrix);
-  zero.makeScale(0, 0, 0);
+  if (!unit) return false;
+  const refs = [...(unit.crowdInstances || [])];
+  if (unit.crowdShadow) refs.push(unit.crowdShadow);
+  if (!refs.length) return false;
+  const hidden = new THREE.Matrix4().makeScale(0, 0, 0);
   const dirty = new Set();
   for (const ref of refs) {
-    ref.mesh.setMatrixAt(ref.index, zero);
+    ref.mesh.setMatrixAt(ref.index, hidden);
     dirty.add(ref.mesh);
   }
   for (const mesh of dirty) mesh.instanceMatrix.needsUpdate = true;
