@@ -467,9 +467,8 @@ export function buildSiegeArena(game) {
   const attackers = [];
   const defenders = [];
 
-  // The blue force is deliberately half the size of the defending army.
-  // Three broad battalion lines make the numerical disadvantage readable
-  // from the overlook without filling the valley with individual draw calls.
+  // The blue force is deliberately outnumbered 6.25 to 1.
+  // Its 160 soldiers face a dense red army of 1,000 defenders.
   attackers.push(...formation(game, 'attacker', 'infantry', 40, 10, -18, -50, 1.55, 1.38, 0));
   attackers.push(...formation(game, 'attacker', 'infantry', 40, 10, 18, -50, 1.55, 1.38, 40));
   attackers.push(...formation(game, 'attacker', 'spearman', 20, 5, -20, -59, 1.5, 1.38, 80));
