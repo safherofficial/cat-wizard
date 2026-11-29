@@ -54,10 +54,10 @@ test('the castle footprint and all target colliders remain within the intended a
   };
   const castle = buildDestructibleCastle(game);
 
-  assert.ok(castle.center.z < -18);
+  assert.ok(castle.center.z < -100);
   assert.ok(castle.width > 16 && castle.depth > 14);
   for (const part of castle.parts) {
     assert.ok(part.group.position.x >= -7 && part.group.position.x <= 7);
-    assert.ok(part.group.position.z >= -30 && part.group.position.z <= -16);
+    assert.ok(part.group.position.z >= -118 && part.group.position.z <= -106);
   }
 });

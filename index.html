@@ -16,12 +16,15 @@
   <div class="game-frame" id="game-shell">
     <canvas id="game-canvas" aria-label="Frog Wizard game canvas"></canvas>
     <canvas id="glyph-canvas" class="glyph-canvas" aria-hidden="true"></canvas>
-    <div class="game-topline"><div><span class="eyebrow">WHISPERING MEADOW</span><strong>THE ENCHANTED CLEARING</strong></div><span class="world-label" id="world-label">OPEN WORLD · 30 KM RADIUS · 1:1 SCALE</span></div>
+    <div class="game-topline"><div><span class="eyebrow">THE LAST DEFENSE</span><strong>THE VALLEY OF SIEGE</strong></div><span class="world-label" id="world-label">MOUNTAIN OVERLOOK · 3 FIREBALLS · 1:1 SCALE</span></div>
     <div class="hud-left">
-      <div class="hud-card"><span class="hud-label">OBJECTS SHATTERED</span><strong id="object-value">0 / 12</strong></div>
-      <div class="hud-card world-coordinate-card"><span class="hud-label">WORLD POSITION · METRES</span><strong id="world-position">X 0 m · Z 5 m</strong><small id="world-range">0.01 km / 30.00 km radius</small></div>
+      <div class="hud-card"><span class="hud-label">ENEMY TROOPS</span><strong id="enemy-count">32 / 32</strong></div>
+      <div class="hud-card"><span class="hud-label">OUR TROOPS</span><strong id="attacker-count">22 / 22</strong></div>
+      <div class="hud-card"><span class="hud-label">DEFENCE VALUE</span><strong id="defense-value">9</strong></div>
+      <div class="hud-card"><span class="hud-label">FIREBALLS LEFT</span><strong id="casts-left">3</strong></div>
     </div>
-    <div class="game-bottomline"><div class="status-indicator"><span></span><p id="game-status">The meadow is waiting for its Frog Wizard.</p></div><div class="cast-counter">CASTS <strong id="cast-count">00</strong></div></div>
+    <div class="game-bottomline"><div class="status-indicator"><span></span><p id="game-status">Your army waits below. Three Fireballs decide the siege.</p></div><div class="cast-counter">CASTS <strong id="cast-count">0 / 3</strong></div></div>
+    <div class="siege-result" id="siege-result" role="status" aria-live="polite"><span class="eyebrow">THE BATTLE IS DECIDED</span><strong id="siege-result-title">THE SIEGE IS OVER</strong><p id="siege-result-copy"></p><button id="siege-restart" type="button">REPLAY THE SIEGE ↻</button></div>
     <div class="loading-screen" id="loading-screen" role="status" aria-live="polite">
       <div class="loading-mark">✧</div>
       <div class="loading-title" id="loading-title">Summoning Frog Wizard</div>
@@ -30,11 +33,11 @@
       <button class="loading-retry" id="loading-retry" type="button" hidden>RETRY MODEL ↻</button>
     </div>
   </div>
-  <div class="game-footnote"><span>WORLD RADIUS 30,000 M · 1 UNIT = 1 M</span><span>DESKTOP + TOUCH INPUT</span></div>
+  <div class="game-footnote"><span>22 ALLIED · 32 DEFENDING · 3 FIREBALL CHARGES</span><span>DESKTOP + TOUCH INPUT</span></div>
 </section>
 <aside class="side-panel">
-  <section class="intro-block"><p class="eyebrow gold">THE FROG WIZARD</p><h1>Draw the glyph.<br><em>Unleash Fireball.</em></h1><p class="intro-copy">First-person view: only your staff and spellbook are visible. Draw the circle over the place you want Fireball to hit.</p></section>
-  <section class="control-section"><div class="section-heading"><span>01</span><h2>MOVE</h2></div><div class="control-row"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>or arrow keys</span></div><p>Explore in first person. Hold the right mouse button and drag to look around; WASD moves relative to your view.</p></section>
+  <section class="intro-block"><p class="eyebrow gold">THE FROG WIZARD</p><h1>Break their line.<br><em>Three shots. One siege.</em></h1><p class="intro-copy">From the mountain, weaken the 32 defenders protecting the castle. Your 22 soldiers advance only if your three Fireballs leave them with the advantage.</p><p class="siege-rule-copy">Eliminate at least 13 enemies, then finish with more surviving allies than enemy troops plus the defence value still standing.</p></section>
+  <section class="control-section"><div class="section-heading"><span>01</span><h2>MOVE</h2></div><div class="control-row"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>or arrow keys</span></div><p>Hold the right mouse button and drag to look around. WASD moves along the mountain overlook.</p></section>
   <section class="control-section"><div class="section-heading"><span>02</span><h2>CAST FIREBALL</h2></div><div class="gesture-guide"><span class="mouse-icon">◉</span><div><strong>Draw over your target</strong><small>Hold left mouse, trace a closed circle around the place you want to hit, then release.</small></div></div><div class="gesture-guide"><span class="touch-icon">⌁</span><div><strong>Touch controls</strong><small>Move on the left. Draw the circle with one finger on the right.</small></div></div><p class="slow-note">◷ &nbsp; The world slows while you draw. Your stroke stays at real speed; the arc preview shows the Fireball path.</p></section>
   <section class="spell-section"><div class="section-heading"><span>03</span><h2>ACTIVE SPELL</h2></div><div class="spell-grid">
     <div class="spell-item fire selected" aria-current="true"><span>○</span><div><strong>FIREBALL</strong><small>Closed circle glyph · frontal ballistic launch</small></div><i class="spell-status">ACTIVE</i></div>
