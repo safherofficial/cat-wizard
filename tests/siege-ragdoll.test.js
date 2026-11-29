@@ -178,6 +178,44 @@ test('Fireball blast throws exposed soldiers several metres into the air', () =>
   const outerApex = outerState.velocity.y ** 2 / (2 * SIEGE_RAGDOLL_PHYSICS.gravity);
 
   assert.ok(directApex > 5, 'a direct/near-centre hit should send a soldier roughly five metres or more upward');
-  assert.ok(outerApex > .8, 'soldiers near the blast edge should still visibly leave the ground');
+  assert.ok(outerApex >= 4.15, 'even soldiers near the blast edge must rise at least four metres');
   assert.ok(directApex > outerApex * 4, 'blast exposure must strongly affect the height of the launch');
+});
+
+
+test('every soldier inside the Fireball blast rises at least four metres on a natural outward arc', () => {
+  const blastRadius = 3.8;
+  const impact = { x: 0, y: 0.8, z: 0 };
+  const exposedUnits = [
+    { unit: makeUnit(0.5, 0), direct: true },
+    { unit: makeUnit(2.0, 0), direct: false },
+    { unit: makeUnit(blastRadius, 0), direct: false }
+  ];
+
+  for (const { unit, direct } of exposedUnits) {
+    const startX = unit.group.position.x;
+    const ragdoll = createSiegeRagdoll(unit, impact, blastRadius, direct ? unit : null);
+    let maximumHeight = ragdoll.height;
+    let apexFrame = 0;
+    let previousHeight = ragdoll.height;
+    let beganDescending = false;
+
+    for (let frame = 1; frame <= 240; frame++) {
+      stepSiegeRagdoll(unit, ragdoll, 1 / 120, () => 0);
+      if (ragdoll.height > maximumHeight) {
+        maximumHeight = ragdoll.height;
+        apexFrame = frame;
+      }
+      if (frame > apexFrame && ragdoll.height < previousHeight) beganDescending = true;
+      previousHeight = ragdoll.height;
+    }
+
+    assert.ok(maximumHeight >= 4.15,
+      'blast exposure must lift every casualty at least four metres, including at the outer edge');
+    assert.ok(apexFrame > 30 && apexFrame < 150,
+      'the body should follow a ballistic rise rather than teleporting upward');
+    assert.ok(beganDescending, 'gravity must pull the unit back down after its apex');
+    assert.ok(unit.group.position.x > startX + 2,
+      'the shockwave should carry the body outward instead of launching it vertically like a rocket');
+  }
 });
