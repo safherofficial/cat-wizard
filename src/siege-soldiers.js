@@ -423,11 +423,20 @@ export function replaceSiegeTroopsWithSoldierModel(
     ...attackers.map(unit => ({ unit, faction: 'attacker' })),
     ...defenders.map(unit => ({ unit, faction: 'defender' }))
   ];
+  const livingByFaction = {
+    attacker: attackers.filter(unit => unit.alive),
+    defender: defenders.filter(unit => unit.alive)
+  };
+  const livingUnits = [
+    ...livingByFaction.attacker.map(unit => ({ unit, faction: 'attacker' })),
+    ...livingByFaction.defender.map(unit => ({ unit, faction: 'defender' }))
+  ];
+  const scene = livingUnits.find(({ unit }) => unit.group?.parent)?.unit.group.parent || null;
   const oldGeometries = new Set();
   const oldMaterials = new Set();
 
-  for (const { unit } of allUnits) {
-    if (!unit?.group?.isObject3D) throw new TypeError('Every siege unit must have a Three.js group.');
+  for (const { unit } of livingUnits) {
+    if (!unit?.group?.isObject3D) throw new TypeError('Every living siege unit must have a Three.js group.');
     unit.group.traverse(node => {
       if (!node.isMesh) return;
       if (node.geometry) oldGeometries.add(node.geometry);
@@ -436,20 +445,32 @@ export function replaceSiegeTroopsWithSoldierModel(
     });
   }
 
-  allUnits.forEach(({ unit }) => {
+  for (const { unit, faction } of allUnits) {
+    unit.modelFaction = faction;
+    if (!unit.alive) {
+      // Keep any already-active fallback ragdoll intact if the GLB arrives
+      // after the first Fireball has been cast.
+      unit.crowdInstances = [];
+      unit.crowdShadow = null;
+      unit._crowdShadowDummy = null;
+      unit.crowdHidden = true;
+      unit.createDeathVisual = null;
+      continue;
+    }
     unit.group.clear();
     unit.visual = null;
     unit.ownsVisualResources = false;
     unit.crowdInstances = [];
     unit.crowdShadow = null;
+    unit._crowdShadowDummy = null;
     unit.crowdHidden = false;
     unit.createDeathVisual = null;
-  });
+  }
 
   const detailedByFaction = {};
   const crowdByFaction = {};
   for (const faction of ['attacker', 'defender']) {
-    const factionUnits = faction === 'attacker' ? attackers : defenders;
+    const factionUnits = livingByFaction[faction];
     const detailed = [...factionUnits]
       .sort((a, b) => {
         const da = Math.hypot(a.group.position.x - 20, a.group.position.z + 10);
@@ -465,9 +486,11 @@ export function replaceSiegeTroopsWithSoldierModel(
     });
     detailedByFaction[faction] = detailed.length;
     crowdByFaction[faction] = crowd.length;
-    createInstancedCrowdForFaction(THREE, allUnits[0].unit.group.parent, templates[faction], crowd);
-    createInstancedCrowdShadows(THREE, allUnits[0].unit.group.parent, factionUnits, faction);
-  });
+    if (scene) {
+      createInstancedCrowdForFaction(THREE, scene, templates[faction], crowd);
+      createInstancedCrowdShadows(THREE, scene, factionUnits, faction);
+    }
+  }
 
   if (fallbackCrowd?.parent) {
     fallbackCrowd.parent.remove(fallbackCrowd);
