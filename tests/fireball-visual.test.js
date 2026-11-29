@@ -32,6 +32,19 @@ test('Fireball has layered flame geometry, a hot core and instanced embers', () 
   assert.equal(FIREBALL_VISUAL_SPEC.hasIncandescentShell, true);
   assert.equal(FIREBALL_VISUAL_SPEC.hasLayeredFlames, true);
   assert.equal(FIREBALL_VISUAL_SPEC.hasTrailingFlames, true);
+  assert.equal(FIREBALL_VISUAL_SPEC.hasVolumetricFlame, true);
+  assert.equal(FIREBALL_VISUAL_SPEC.volumetricRaymarchSteps, 18);
+  assert.equal(FIREBALL_VISUAL_SPEC.proceduralTurbulenceLayers, 2);
+
+  const volume = fireball.getObjectByName('FireballRaymarchedFlame');
+  assert.ok(volume?.isMesh);
+  assert.ok(volume.material?.isShaderMaterial);
+  assert.equal(volume.material.glslVersion, THREE.GLSL3);
+  assert.equal(volume.material.side, THREE.BackSide);
+  assert.equal(volume.material.blending, THREE.AdditiveBlending);
+  assert.equal(volume.material.depthWrite, false);
+  assert.ok(volume.material.fragmentShader.includes('const int STEPS = 18'));
+  assert.ok(volume.material.fragmentShader.includes('valueNoise'));
 
   const flames = fireball.getObjectByName('FireballFlameTongues');
   const embers = fireball.getObjectByName('FireballEmbers');
@@ -62,7 +75,15 @@ test('Fireball flame layers and embers animate with finite instance transforms',
   const flamesBefore = flames.instanceMatrix.array.slice();
   const embersBefore = embers.instanceMatrix.array.slice();
 
-  updateFireballVisual(THREE, fireball, 0.17);
+  const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 100);
+  camera.position.set(0, 0, -6);
+  camera.lookAt(0, 0, 0);
+  camera.updateMatrixWorld(true);
+  updateFireballVisual(THREE, fireball, 0.17, camera);
+
+  const flameVolume = fireball.getObjectByName('FireballRaymarchedFlame');
+  assert.equal(flameVolume.material.uniforms.uTime.value, 0.17);
+  assert.ok(flameVolume.material.uniforms.uCameraLocal.value.toArray().every(Number.isFinite));
 
   const flamesAfter = flames.instanceMatrix.array;
   const embersAfter = embers.instanceMatrix.array;
