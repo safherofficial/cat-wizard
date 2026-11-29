@@ -18,7 +18,7 @@ import { disableSkinnedMeshFrustumCulling, forceOpaqueCharacterMaterials } from 
 import {
   replaceSiegeTroopsWithSoldierModel,
   syncSiegeCrowdUnits,
-  hideSiegeCrowdUnit,
+  hideSiegeCrowdUnits,
   materializeSiegeSoldierForDeath
 } from './siege-soldiers.js';
 import { createSiegeRagdoll, stepSiegeRagdoll } from './siege-ragdoll.js';
