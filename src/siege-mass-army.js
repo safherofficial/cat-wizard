@@ -13,7 +13,6 @@ export const MASS_ARMY_DEFAULTS = Object.freeze({
 });
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
-const ZERO_MATRIX = { elements: new Float32Array(16) };
 
 function buildLowPolyRedSoldierGeometry(THREE) {
   const parts = [
@@ -276,7 +275,7 @@ export function createMassSiegeArmy(
     getSilhouetteSamples() {
       const samples = [];
       const sampleXs = [-0.28, 0, 0.28].map(ratio => (minX + maxX) * 0.5 + ratio * (maxX - minX));
-      const sampleZs = [0.08, 0.46, 0.84].map(ratio => minZ + (maxZ - minZ) * ratio);
+      const sampleZs = [0.08, 0.42, 0.68].map(ratio => minZ + (maxZ - minZ) * ratio);
       for (const z of sampleZs) {
         for (const x of sampleXs) {
           samples.push({ x, y: terrainHeightAt(x, z) + 1.42, z });
