@@ -80,3 +80,24 @@ kbd{border-color:#849d8a6b;background:#fffdf4;color:#405c5c}
 .spell-item.selected{border-color:#c28d52;background:linear-gradient(140deg,#fff0cf,#fffdf3);box-shadow:inset 0 0 0 1px #c28d5238,0 5px 14px #9c80512b}
 .spell-status{margin-left:auto;color:#397f64;font:7px 'DM Mono',monospace;font-style:normal;letter-spacing:.13em}
 @media(max-width:860px){.spell-item{min-height:48px}}
+
+
+/* Three-shot valley siege */
+.hud-left{gap:7px}
+.hud-card{min-width:132px;padding:9px 11px}
+.hud-card strong{font-size:14px}
+.siege-rule-copy{margin:9px 0 0;padding:9px 10px;border-left:2px solid #bd874a;background:#bd874a12;color:#637c74;font-size:9px;line-height:1.55}
+.siege-result{position:absolute;z-index:4;top:50%;left:50%;width:min(390px,calc(100% - 34px));padding:24px 25px 21px;display:flex;flex-direction:column;align-items:center;gap:12px;border:1px solid #fff3d4a8;border-radius:12px;background:linear-gradient(145deg,#f8f2e7f2,#dce9dff2);box-shadow:0 24px 80px #173a3566;backdrop-filter:blur(14px);text-align:center;opacity:0;visibility:hidden;transform:translate(-50%,-46%) scale(.96);transition:opacity .35s,visibility .35s,transform .35s;pointer-events:none}
+.siege-result.visible{opacity:1;visibility:visible;transform:translate(-50%,-50%) scale(1);pointer-events:auto}
+.siege-result>.eyebrow{color:#7a8b7b;text-shadow:none}
+.siege-result>strong{color:#354e4a;font:600 24px 'Playfair Display',Georgia,serif;letter-spacing:.04em}
+.siege-result>p{margin:0;color:#62776f;font-size:11px;line-height:1.65}
+.siege-result button{margin-top:4px;padding:11px 16px;border:1px solid #b88a52;border-radius:6px;background:#fff8e9;color:#875f35;font:9px 'DM Mono',monospace;letter-spacing:.12em;cursor:pointer;transition:background .18s,transform .18s}
+.siege-result button:hover{background:#ffefd0;transform:translateY(-1px)}
+@media(max-width:560px){
+  .hud-left{top:68px;gap:5px}
+  .hud-card{min-width:112px;padding:7px 9px}
+  .hud-card strong{font-size:12px}
+  .siege-result{padding:20px 17px}
+  .siege-result>strong{font-size:21px}
+}
