@@ -15,7 +15,7 @@ import {
   RotationOverLife,
   RenderMode
 } from 'three.quarks';
-import { SPELL_VFX_PRESETS, FIREBALL_TRAIL_PRESET } from './spell-vfx-config.js';
+import { SPELL_VFX_PRESETS, FIREBALL_TRAIL_PRESET, FIREBALL_SMOKE_TRAIL_PRESET } from './spell-vfx-config.js';
 
 function createParticleTexture(THREE) {
   const canvas = document.createElement('canvas');
@@ -95,6 +95,15 @@ export class SpellVFX {
       toneMapped: false,
       side: THREE.DoubleSide
     });
+    this.smokeMaterial = new THREE.MeshBasicMaterial({
+      map: this.texture,
+      color: '#ffffff',
+      transparent: true,
+      blending: THREE.NormalBlending,
+      depthWrite: false,
+      toneMapped: false,
+      side: THREE.DoubleSide
+    });
   }
 
   createParticleSystem({ position, preset, trail = false }) {
@@ -125,7 +134,7 @@ export class SpellVFX {
           }]
         : [],
       worldSpace: true,
-      material: this.material,
+      material: preset.blending === 'normal' ? this.smokeMaterial : this.material,
       renderMode: RenderMode.BillBoard,
       renderOrder: 14,
       behaviors: particleBehaviors(THREE, preset)
@@ -149,20 +158,29 @@ export class SpellVFX {
   }
 
   createFireTrail(position) {
-    const system = this.createParticleSystem({
+    const flameTrail = this.createParticleSystem({
       position,
       preset: FIREBALL_TRAIL_PRESET,
       trail: true
     });
+    const smokeTrail = this.createParticleSystem({
+      position,
+      preset: FIREBALL_SMOKE_TRAIL_PRESET,
+      trail: true
+    });
+    const trails = [flameTrail, smokeTrail];
 
     return {
       setPosition: next => {
-        if (system.emitter.parent && next?.isVector3) {
-          system.emitter.position.copy(next);
+        if (!next?.isVector3) return;
+        for (const system of trails) {
+          if (system.emitter.parent) system.emitter.position.copy(next);
         }
       },
       finish: () => {
-        if (system.emitter.parent) system.endEmit();
+        for (const system of trails) {
+          if (system.emitter.parent) system.endEmit();
+        }
       }
     };
   }
@@ -184,6 +202,7 @@ export class SpellVFX {
       }
     });
     this.material.dispose();
+    this.smokeMaterial.dispose();
     this.texture.dispose();
   }
 }
