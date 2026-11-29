@@ -92,6 +92,7 @@ class FrogWizardGame {
     this.gesturePoints = [];
     this.glyphStrokeDirty = false;
     this.gestureCanvasRatio = 1;
+    this.glyphClearTimer = null;
     this.aimPreviewDirty = false;
     this.aimPreviewLine = null;
     this.aimPreviewMarker = null;
@@ -589,6 +590,10 @@ class FrogWizardGame {
 
   beginGlyphDrawing(event) {
     if (this.gesturePointer !== null || !event) return false;
+    if (this.glyphClearTimer !== null) {
+      window.clearTimeout(this.glyphClearTimer);
+      this.glyphClearTimer = null;
+    }
     this.gesturePointer = event.pointerId;
     this.gesturePoints = [];
     this.glyphStrokeDirty = false;
@@ -696,7 +701,11 @@ class FrogWizardGame {
     else this.status('Glyph not recognised · draw and close the Fireball circle');
     this.hideFireballAimPreview();
     this.gesturePoints = [];
-    window.setTimeout(() => this.clearGlyphDrawing(), 220);
+    if (this.glyphClearTimer !== null) window.clearTimeout(this.glyphClearTimer);
+    this.glyphClearTimer = window.setTimeout(() => {
+      this.glyphClearTimer = null;
+      this.clearGlyphDrawing();
+    }, 220);
     return validFireballGlyph;
   }
 
@@ -704,6 +713,10 @@ class FrogWizardGame {
     if (this.gesturePointer === null) return false;
     this.gesturePointer = null;
     this.gesturePoints = [];
+    if (this.glyphClearTimer !== null) {
+      window.clearTimeout(this.glyphClearTimer);
+      this.glyphClearTimer = null;
+    }
     this.canvas.classList.remove('drawing-spell');
     this.clearGlyphDrawing();
     this.hideFireballAimPreview();
@@ -1406,6 +1419,7 @@ class FrogWizardGame {
     this.renderer.setAnimationLoop(null);
     this.resizeObserver.disconnect();
     this.clock.dispose();
+    if (this.glyphClearTimer !== null) window.clearTimeout(this.glyphClearTimer);
     this.glowTexture.dispose();
     this.spellVFX.dispose();
     if(this.firstPersonRig){this.camera.remove(this.firstPersonRig);disposeObjectTree(this.firstPersonRig);}
