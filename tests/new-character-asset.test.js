@@ -6,24 +6,62 @@ import { fileURLToPath } from 'node:url';
 const assetPath = fileURLToPath(new URL('../public/assets/new-character.glb', import.meta.url));
 const requiredAnimations = ['Cast', 'Hit', 'Idle', 'Run', 'Walk'];
 
-function readGlbJson(path) {
+function readGlb(path) {
   const bytes = readFileSync(path);
   assert.equal(bytes.toString('ascii', 0, 4), 'glTF', 'asset must be a GLB container');
   assert.equal(bytes.readUInt32LE(4), 2, 'asset must use glTF 2.0');
   assert.equal(bytes.readUInt32LE(8), bytes.length, 'GLB total length must match the file size');
 
-  const jsonChunkLength = bytes.readUInt32LE(12);
-  const jsonChunkType = bytes.readUInt32LE(16);
-  assert.equal(jsonChunkType, 0x4e4f534a, 'first GLB chunk must contain JSON');
+  let offset = 12;
+  let json = null;
+  let binaryOffset = -1;
+  let binaryLength = 0;
+  while (offset + 8 <= bytes.length) {
+    const chunkLength = bytes.readUInt32LE(offset);
+    const chunkType = bytes.readUInt32LE(offset + 4);
+    const chunkStart = offset + 8;
+    assert.ok(chunkStart + chunkLength <= bytes.length, 'GLB chunk must fit inside the file');
+    if (chunkType === 0x4e4f534a) {
+      json = JSON.parse(bytes.toString('utf8', chunkStart, chunkStart + chunkLength).replace(/[\0\t\r\n ]+$/g, ''));
+    } else if (chunkType === 0x004e4942) {
+      binaryOffset = chunkStart;
+      binaryLength = chunkLength;
+    }
+    offset = chunkStart + chunkLength;
+  }
+  assert.ok(json, 'GLB JSON chunk must exist');
+  assert.ok(binaryOffset >= 0, 'GLB binary chunk must exist');
+  return { bytes, json, binaryOffset, binaryLength };
+}
 
-  const json = JSON.parse(bytes.toString('utf8', 20, 20 + jsonChunkLength).replace(/[\\0\\t\\r\\n ]+$/g, ''));
-  return { bytes, json };
+function readFloatAccessor(glb, accessorIndex) {
+  const accessor = glb.json.accessors[accessorIndex];
+  assert.equal(accessor.componentType, 5126, 'animation rotation accessor must use FLOAT values');
+  const components = ({ SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 })[accessor.type];
+  assert.ok(components, 'accessor type must be supported');
+  const view = glb.json.bufferViews[accessor.bufferView];
+  const stride = view.byteStride || components * 4;
+  const start = glb.binaryOffset + (view.byteOffset || 0) + (accessor.byteOffset || 0);
+  const values = [];
+  for (let item = 0; item < accessor.count; item += 1) {
+    const row = [];
+    for (let component = 0; component < components; component += 1) {
+      row.push(glb.bytes.readFloatLE(start + item * stride + component * 4));
+    }
+    values.push(row);
+  }
+  return values;
+}
+
+function quaternionAngleDegrees(a, b) {
+  const dot = Math.min(1, Math.abs(a.reduce((sum, value, index) => sum + value * b[index], 0)));
+  return 2 * Math.acos(dot) * 180 / Math.PI;
 }
 
 test('replacement wizard ships as a compact embedded GLB asset', () => {
-  const { bytes, json } = readGlbJson(assetPath);
+  const { bytes, json } = readGlb(assetPath);
 
-  assert.ok(bytes.length > 100_000);
+  assert.ok(statSync(assetPath).size > 100_000);
   assert.ok(bytes.length < 8 * 1024 * 1024, 'runtime model should remain below 8 MB');
   assert.ok(Array.isArray(json.meshes) && json.meshes.length >= 1);
   assert.ok(Array.isArray(json.skins) && json.skins.length >= 1);
@@ -33,7 +71,7 @@ test('replacement wizard ships as a compact embedded GLB asset', () => {
 });
 
 test('replacement wizard provides all five game animation clips', () => {
-  const { json } = readGlbJson(assetPath);
+  const { json } = readGlb(assetPath);
   const animations = json.animations || [];
   const names = animations.map(animation => animation.name).sort();
 
@@ -41,5 +79,48 @@ test('replacement wizard provides all five game animation clips', () => {
   for (const animation of animations) {
     assert.ok(animation.channels?.length > 0, animation.name + ' must animate at least one node');
     assert.ok(animation.samplers?.length > 0, animation.name + ' must contain animation samplers');
+  }
+});
+
+test('staff is exported as a child of the hand bone, not as a floating root prop', () => {
+  const { json } = readGlb(assetPath);
+  const nodes = json.nodes || [];
+  const staffIndex = nodes.findIndex(node => /^staff(?:\.|$)/i.test(node.name || ''));
+  assert.ok(staffIndex >= 0, 'GLB must contain the supplied Staff mesh node');
+
+  const parents = new Map();
+  nodes.forEach((node, parentIndex) => {
+    for (const childIndex of node.children || []) parents.set(childIndex, parentIndex);
+  });
+  const parentIndex = parents.get(staffIndex);
+  assert.notEqual(parentIndex, undefined, 'Staff must have a parent node');
+  assert.match(nodes[parentIndex].name || '', /^hand\.[LR]$/i, 'Staff must be bone-parented to a humanoid hand');
+});
+
+test('Idle has a clearly relaxed shoulder/upper-arm pose on both sides', () => {
+  const glb = readGlb(assetPath);
+  const nodes = glb.json.nodes || [];
+  const idle = (glb.json.animations || []).find(animation => animation.name === 'Idle');
+  assert.ok(idle, 'Idle animation must exist');
+
+  for (const boneName of ['upper_arm.L', 'upper_arm.R']) {
+    const nodeIndex = nodes.findIndex(node => node.name === boneName);
+    assert.ok(nodeIndex >= 0, boneName + ' joint must exist');
+    const channel = idle.channels.find(item =>
+      item.target.node === nodeIndex && item.target.path === 'rotation'
+    );
+    assert.ok(channel, boneName + ' must have an animated rotation track');
+
+    const sampler = idle.samplers[channel.sampler];
+    const rotations = readFloatAccessor(glb, sampler.output);
+    const restRotation = nodes[nodeIndex].rotation || [0, 0, 0, 1];
+    const maxDeviation = Math.max(...rotations.map(rotation =>
+      quaternionAngleDegrees(rotation, restRotation)
+    ));
+    assert.ok(
+      maxDeviation > 31,
+      boneName + ' Idle rotation must be clearly separated from the source T-pose (got ' +
+        maxDeviation.toFixed(1) + ' degrees)'
+    );
   }
 });
