@@ -4,9 +4,15 @@ import * as THREE from 'three';
 import {
   FACTION_ARMOR_ACCENTS,
   SOLDIER_MODEL_HEIGHT,
+  SIEGE_DETAILED_SOLDIERS_PER_FACTION,
   applyFactionArmorAccent,
-  replaceSiegeTroopsWithSoldierModel
+  buildFallbackSiegeCrowd,
+  hideSiegeCrowdUnit,
+  materializeSiegeSoldierForDeath,
+  replaceSiegeTroopsWithSoldierModel,
+  syncSiegeCrowdUnits
 } from '../src/siege-soldiers.js';
+import { createSiegeSoldierFragments } from '../src/siege-dismember.js';
 
 function makeUnit(name) {
   const group = new THREE.Group();
@@ -46,7 +52,7 @@ test('a loaded soldier model replaces every fallback and remains grounded at arm
 
   const result = replaceSiegeTroopsWithSoldierModel(THREE, source, attackers, defenders);
 
-  assert.deepEqual(result, { attackers: 2, defenders: 1, total: 3 });
+  assert.deepEqual(result, { attackers: 2, defenders: 1, total: 3, detailed: 3, instanced: 0 });
   for (const [units, faction] of [[attackers, 'attacker'], [defenders, 'defender']]) {
     for (const unit of units) {
       assert.equal(unit.modelFaction, faction);
@@ -57,7 +63,7 @@ test('a loaded soldier model replaces every fallback and remains grounded at arm
       assert.ok(Math.abs(unit.visual.userData.siegeHalfExtents.y - SOLDIER_MODEL_HEIGHT * 0.5) < 0.001);
       assert.ok(unit.visual.userData.siegeHalfExtents.z > 0);
       assert.equal(unit.visual.userData.siegeBoneCount, 0, 'plain non-rigged fixtures remain supported');
-      assert.equal(unit.group.children.length, 2, 'each troop keeps one ground shadow and one soldier model');
+      assert.equal(unit.group.children.length, 1, 'ground shadows are instanced separately from the detailed soldier rig');
       const meshes = [];
       unit.visual.traverse(node => { if (node.isMesh) meshes.push(node); });
       assert.equal(meshes.length, 1);
@@ -115,4 +121,144 @@ test('each soldier clone receives its own independent skeletal bones', () => {
   const secondSkin = [];
   attackers[1].visual.traverse(node => { if (node.isSkinnedMesh) secondSkin.push(node); });
   assert.notStrictEqual(clonedSkin[0].skeleton.bones[0], secondSkin[0].skeleton.bones[0]);
+});
+
+function makeRiggedSoldier() {
+  const root = new THREE.Group();
+  const visual = new THREE.Group();
+  root.add(visual);
+  const names = ['spine', 'upper_armL', 'thighL'];
+  const bones = names.map(name => {
+    const bone = new THREE.Bone();
+    bone.name = name;
+    visual.add(bone);
+    return bone;
+  });
+  const regions = [
+    { x: -0.15, y: 0.62, width: 0.3, height: 0.38 },
+    { x: -0.56, y: 0.68, width: 0.34, height: 0.42 },
+    { x: -0.16, y: 0.08, width: 0.32, height: 0.48 }
+  ];
+  const positions = [], skinIndices = [], skinWeights = [];
+  regions.forEach((region, boneIndex) => {
+    for (let triangle = 0; triangle < 4; triangle++) {
+      const x = region.x + (triangle % 2) * region.width * 0.24;
+      const y = region.y + Math.floor(triangle / 2) * region.height * 0.24;
+      positions.push(
+        x, y, 0,
+        x + region.width, y, 0,
+        x, y + region.height, 0.08
+      );
+      for (let vertex = 0; vertex < 3; vertex++) {
+        skinIndices.push(boneIndex, 0, 0, 0);
+        skinWeights.push(1, 0, 0, 0);
+      }
+    }
+  });
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndices, 4));
+  geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeights, 4));
+  const mesh = new THREE.SkinnedMesh(
+    geometry,
+    new THREE.MeshStandardMaterial({ color: '#b7a58d', roughness: 0.88, metalness: 0.18 })
+  );
+  visual.add(mesh);
+  root.updateMatrixWorld(true);
+  mesh.bind(new THREE.Skeleton(bones));
+  root.updateMatrixWorld(true);
+  return root;
+}
+
+function makeCrowdUnits(scene, count, faction, xOffset) {
+  return Array.from({ length: count }, (_, index) => {
+    const group = new THREE.Group();
+    group.position.set(xOffset + (index % 10) * 1.2, 0, -50 - Math.floor(index / 10) * 1.4);
+    group.rotation.y = faction === 'attacker' ? 0 : Math.PI;
+    scene.add(group);
+    return {
+      id: faction + '-crowd-' + index,
+      faction,
+      alive: true,
+      group,
+      position: group.position,
+      initialY: 0,
+      animationPhase: index * 0.17,
+      visual: null
+    };
+  });
+}
+
+function disposeTree(root) {
+  root?.traverse(node => {
+    node.geometry?.dispose();
+    if (node.material) {
+      const materials = Array.isArray(node.material) ? node.material : [node.material];
+      materials.forEach(material => material?.dispose?.());
+    }
+  });
+}
+
+test('mass armies use instanced crowd LOD and materialize the same Fireball death rig', () => {
+  const scene = new THREE.Scene();
+  const attackers = makeCrowdUnits(scene, 30, 'attacker', -20);
+  const defenders = makeCrowdUnits(scene, 40, 'defender', -35);
+  const fallback = buildFallbackSiegeCrowd(THREE, scene, attackers, defenders);
+  assert.equal(fallback.parent, scene);
+
+  const source = makeRiggedSoldier();
+  const result = replaceSiegeTroopsWithSoldierModel(
+    THREE, source, attackers, defenders, fallback
+  );
+  assert.equal(result.total, 70);
+  assert.equal(result.detailed, SIEGE_DETAILED_SOLDIERS_PER_FACTION * 2);
+  assert.equal(result.instanced, 22);
+  assert.equal(fallback.parent, null);
+  assert.equal(scene.getObjectByName('SiegeFallbackInstancedCrowd'), undefined);
+  assert.ok(scene.children.some(node => node.isInstancedMesh && node.name === 'SiegeCrowdLOD_Blue'));
+  assert.ok(scene.children.some(node => node.isInstancedMesh && node.name === 'SiegeCrowdLOD_Red'));
+
+  const units = [...attackers, ...defenders];
+  const casualty = units.find(unit => typeof unit.createDeathVisual === 'function');
+  assert.ok(casualty, 'distant crowd soldiers defer detailed rig creation until they are hit');
+  assert.ok(casualty.crowdInstances.length > 0);
+  syncSiegeCrowdUnits(units);
+  assert.equal(hideSiegeCrowdUnit(casualty), true);
+
+  const hidden = new THREE.Matrix4();
+  casualty.crowdInstances[0].mesh.getMatrixAt(casualty.crowdInstances[0].index, hidden);
+  assert.ok(hidden.elements.every(value => value === 0),
+    'the instanced soldier is removed before the close-up death rig is created');
+
+  const deathVisual = materializeSiegeSoldierForDeath(casualty);
+  let skinnedMeshCount = 0;
+  deathVisual.traverse(node => { if (node.isSkinnedMesh) skinnedMeshCount++; });
+  assert.ok(skinnedMeshCount > 0);
+
+  const fragments = createSiegeSoldierFragments(
+    THREE,
+    casualty,
+    { severity: 0.3 },
+    {
+      x: casualty.group.position.x,
+      y: casualty.group.position.y + 0.92,
+      z: casualty.group.position.z
+    }
+  );
+  assert.ok(fragments, 'a distant LOD casualty must enter the regular Fireball dismemberment pipeline');
+  assert.ok(fragments.fragments.length >= 2);
+
+  fragments.fragments.forEach(fragment => disposeTree(fragment.object));
+  units.forEach(unit => {
+    if (unit.visual) disposeTree(unit.visual);
+    unit.createDeathVisual = null;
+  });
+  disposeTree(source);
+  scene.traverse(node => {
+    if (node.isInstancedMesh) {
+      node.geometry?.dispose();
+      const materials = Array.isArray(node.material) ? node.material : [node.material];
+      materials.forEach(material => material?.dispose?.());
+    }
+  });
 });
