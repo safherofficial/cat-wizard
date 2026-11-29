@@ -1090,10 +1090,18 @@ export function buildMeadowArena(game){
 }
 
 export function animateMeadow(game,dt){
-  if (game.player) {
+  if (game.player && game.firstPersonMode) {
     const p = game.player.position;
-    // Keep the original framing and distance, but orbit the camera around the
-    // moving player instead of snapping it back to a fixed world-space bearing.
+    // First-person camera is attached to the player without follow-camera lag.
+    // Mouse drag changes look pitch around the original neutral orbit angle.
+    const neutralPitch = Math.atan2(6.05, 10.25);
+    const viewPitch = THREE.MathUtils.clamp(neutralPitch - game.cameraPitch - .085, -.72, .24);
+    game.camera.position.set(p.x, p.y + 1.62, p.z);
+    game.camera.rotation.order = 'YXZ';
+    game.camera.rotation.set(viewPitch, game.cameraYaw, 0, 'YXZ');
+    game.camera.updateMatrixWorld(true);
+  } else if (game.player) {
+    const p = game.player.position;
     const look = new THREE.Vector3(p.x, p.y + 1.2, p.z - 2.45);
     const horizontal = game.cameraDistance * Math.cos(game.cameraPitch);
     const vertical = game.cameraDistance * Math.sin(game.cameraPitch);
@@ -1102,7 +1110,7 @@ export function animateMeadow(game,dt){
       look.y + vertical,
       look.z + Math.cos(game.cameraYaw) * horizontal
     );
-    const smoothing = 1 - Math.exp(-dt * 2.8);
+    const smoothing = 1 - Math.exp(-dt * 16);
     game.camera.position.lerp(cameraTarget, smoothing);
     game.cameraLook.lerp(look, smoothing);
     game.camera.lookAt(game.cameraLook);
