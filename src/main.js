@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { SpellVFX } from './spell-vfx.js';
 import { clone as cloneSkinnedModel } from 'three/addons/utils/SkeletonUtils.js';
-import { buildLighting as buildArtLighting, buildArena as buildArtArena, animateWorld } from './world-art.js';
+import { buildLighting as buildArtLighting, animateWorld } from './world-art.js';
+import { buildSiegeArena, siegeTerrainHeightAt } from './siege-arena.js';
+import { SIEGE_RULES, applySiegeBlast, countLiving, evaluateSiege, remainingDefenseValue } from './siege-rules.js';
 import { recognizeGesture } from './gesture.js';
 import { FIREBALL_TRAJECTORY, ballisticPositionAt, findNearestSphereHit } from './fireball-trajectory.js';
 import { glyphScreenCenter, normalizedDeviceCoordinates, ballisticLaunchToTarget } from './fireball-aim.js';
@@ -62,12 +64,12 @@ class FrogWizardGame {
     this.aimRaycaster = new THREE.Raycaster();
     // Orbit defaults reproduce the existing follow-camera framing.
     this.cameraYaw = 0;
-    this.cameraPitch = Math.atan2(6.05,10.25);
+    this.cameraPitch = .04;
     this.cameraDistance = Math.hypot(6.05,10.25);
     this.cameraPointer = null;
     this.cameraLastPointer = null;
     this.cameraSensitivity = .0042;
-    this.cameraPitchLimits = { min: THREE.MathUtils.degToRad(14), max: THREE.MathUtils.degToRad(66) };
+    this.cameraPitchLimits = { min: 0, max: THREE.MathUtils.degToRad(66) };
     this.camera.lookAt(this.cameraLook);
     this.renderer = new THREE.WebGLRenderer({canvas,antialias:false,powerPreference:'high-performance'});
     // Render slightly below native pixel density to keep the large meadow smooth on desktop GPUs.
@@ -116,6 +118,12 @@ class FrogWizardGame {
     this.buildArena();
     this.castle = buildDestructibleCastle(this);
     this.worldStreamer = new WorldStreamer(this.scene);
+    const streamedHeightAt = this.worldStreamer.getHeightAt.bind(this.worldStreamer);
+    this.worldStreamer.getHeightAt = (x, z) => (
+      x >= -220 && x <= 220 && z >= -280 && z <= 65
+        ? siegeTerrainHeightAt(x, z)
+        : streamedHeightAt(x, z)
+    );
     this.buildPlayer();
     this.buildFirstPersonGear();
     this.buildFireballAimPreview();
@@ -132,7 +140,7 @@ class FrogWizardGame {
 
   buildLighting() { buildArtLighting(this); }
 
-  buildArena() { buildArtArena(this); }
+  buildArena() { buildSiegeArena(this); }
 
   addPillar(x,z) {
     const group=new THREE.Group();group.position.set(x,0,z);this.scene.add(group);
@@ -171,7 +179,7 @@ class FrogWizardGame {
   buildPlayer() {
     this.player = new THREE.Group();
     this.player.name = 'MainCharacterPlayer';
-    this.player.position.set(0, 0, 5.2);
+    this.player.position.set(0, 0, 18);
     this.scene.add(this.player);
     // The protagonist remains the gameplay/collision anchor but is not rendered in POV.
     this.player.visible = false;
@@ -794,7 +802,7 @@ class FrogWizardGame {
 
   resolveFireballAim(screenPoint) {
     const rect = this.canvas.getBoundingClientRect();
-    const maxAimDistance = FIREBALL_TRAJECTORY.speed * FIREBALL_TRAJECTORY.maxDuration * .9;
+    const maxAimDistance = this.siege ? SIEGE_RULES.maxAimDistance : FIREBALL_TRAJECTORY.speed * FIREBALL_TRAJECTORY.maxDuration * .9;
     const ndc = normalizedDeviceCoordinates(screenPoint, {
       left: 0, top: 0, width: rect.width, height: rect.height
     });
@@ -826,7 +834,9 @@ class FrogWizardGame {
     const targets = [
       ...(this.meadowTerrainMeshes || []),
       ...nearbyTerrain,
-      ...this.props.filter(prop => !prop.destroyed).map(prop => prop.group)
+      ...this.props.filter(prop => !prop.destroyed).map(prop => prop.group),
+      ...(this.siege ? [...this.siege.attackers, ...this.siege.defenders]
+        .filter(unit => unit.alive).map(unit => unit.group) : [])
     ].filter(object => object?.isObject3D && object.visible !== false);
     const meshHit = this.aimRaycaster.intersectObjects(targets, true)
       .find(intersection => intersection.distance > .45 && intersection.distance <= maxAimDistance);
@@ -942,6 +952,10 @@ class FrogWizardGame {
   }
 
   launchFireball(glyphPoints = []) {
+    if (this.siege?.outcome || (this.siege && this.castCount >= SIEGE_RULES.maxCasts)) {
+      this.status('All three Fireballs have been used · the siege verdict is sealed');
+      return false;
+    }
     const centre = glyphScreenCenter(glyphPoints);
     const aim = centre && this.resolveFireballAim(centre);
     if (!aim) {
@@ -979,6 +993,7 @@ class FrogWizardGame {
     });
 
     this.castCount++;
+    if (this.siege) this.siege.phase = 'magical-bombardment';
     this.lastSpell = 'Fireball';
     this.status('Fireball launched · arc ' + Math.round(THREE.MathUtils.radToDeg(elevation)) + '°');
     this.updateHud();
@@ -1002,6 +1017,16 @@ class FrogWizardGame {
         radius: Math.hypot(prop.radius, prop.height * 0.5),
         target: prop
       });
+    }
+    if (this.siege) {
+      for (const unit of [...this.siege.attackers, ...this.siege.defenders]) {
+        if (!unit.alive) continue;
+        colliders.push({
+          center: { x: unit.group.position.x, y: unit.group.position.y + .86, z: unit.group.position.z },
+          radius: .48,
+          target: unit
+        });
+      }
     }
     for (const obstacle of this.obstacles) {
       if (!obstacle.fixed || obstacle.destroyed || obstacle.projectileCollision === false) continue;
@@ -1044,13 +1069,14 @@ class FrogWizardGame {
       object: ring,
       age: 0,
       duration: 0.58,
-      scale: FIREBALL_BURN.blastRadius * 1.28
+      scale: (this.siege ? SIEGE_RULES.blastRadius : FIREBALL_BURN.blastRadius) * 1.28
     });
     this.spellVFX.emit('Fireball', new THREE.Vector3(point.x, point.y + 0.12, point.z));
+    const blastRadius = this.siege ? SIEGE_RULES.blastRadius : FIREBALL_BURN.blastRadius;
     this.props.forEach(prop => {
       if (prop.destroyed) return;
       const distance = dist(prop.group.position, { x: point.x, z: point.z });
-      const blastReach = FIREBALL_BURN.blastRadius +
+      const blastReach = blastRadius +
         (prop.kind === 'castle' ? Math.min(1.25, prop.radius * .3) : 0);
       if (prop === directTarget || distance <= blastReach) {
         const damage = prop === directTarget
@@ -1059,6 +1085,20 @@ class FrogWizardGame {
         this.hitProp(prop, point, damage, FIREBALL_BURN.explosionImpulse);
       }
     });
+    if (this.siege) {
+      const killed = applySiegeBlast(this.siege, point, blastRadius, directTarget);
+      killed.forEach(unit => {
+        const color = unit.faction === 'defender' ? '#f07848' : '#f2d18a';
+        this.burst(new THREE.Vector3(unit.group.position.x, unit.group.position.y + .9, unit.group.position.z), color, 3, .42);
+      });
+      if (killed.length) {
+        const enemyKills = killed.filter(unit => unit.faction === 'defender').length;
+        const friendlyLosses = killed.length - enemyKills;
+        this.status('Fireball impact · ' + enemyKills + ' enemy down' + (enemyKills === 1 ? '' : 's') +
+          (friendlyLosses ? ' · ' + friendlyLosses + ' ally lost' + (friendlyLosses === 1 ? '' : 'es') : ''));
+      }
+      this.updateHud();
+    }
   }
 
   hitProp(prop, center, damage, impulse) {
@@ -1068,8 +1108,9 @@ class FrogWizardGame {
     );
     if (direction.lengthSq() < 0.001) direction.set(rand(-1,1), rand(-1,1));
     direction.normalize();
-    const structuralFactor = prop.kind === 'castle' ? 0.012 : 0.16;
-    const rotationalFactor = prop.kind === 'castle' ? 0.004 : 0.05;
+    const structural = prop.kind === 'castle' || prop.kind === 'siege-defense';
+    const structuralFactor = structural ? 0.012 : 0.16;
+    const rotationalFactor = structural ? 0.004 : 0.05;
     prop.velocity.addScaledVector(direction, impulse * structuralFactor);
     prop.spin += rand(-1,1) * Math.max(prop.kind === 'castle' ? 0.025 : 0.3, impulse * rotationalFactor);
     prop.hp -= damage;
@@ -1236,10 +1277,10 @@ class FrogWizardGame {
       this.status(this.castleDestroyedParts >= total
         ? 'The castle has fallen · every section destroyed'
         : 'Castle breached · ' + this.castleDestroyedParts + '/' + total + ' sections collapsed');
+    } else if (p.kind === 'siege-defense') {
+      this.status(p.defenseLabel + ' destroyed · enemy defence -' + p.defenseValue);
     } else {
-      this.status(this.propsDestroyed >= this.props.length
-        ? 'The clearing is yours. Every object is shattered.'
-        : 'Object shattered · ' + this.propsDestroyed + '/' + this.props.length);
+      this.status('Object shattered · ' + this.propsDestroyed + '/' + this.props.length);
     }
   }
   burst(p,color,count,spread){
@@ -1272,7 +1313,17 @@ class FrogWizardGame {
     const count = document.getElementById('cast-count');
     if (objects) objects.textContent = this.propsDestroyed + ' / ' + this.props.length;
     if (last) last.textContent = this.lastSpell;
-    if (count) count.textContent = String(this.castCount).padStart(2, '0');
+    if (count) count.textContent = this.siege ? this.castCount + ' / ' + SIEGE_RULES.maxCasts : String(this.castCount).padStart(2, '0');
+    if (this.siege) {
+      const enemy = document.getElementById('enemy-count');
+      const allies = document.getElementById('attacker-count');
+      const defense = document.getElementById('defense-value');
+      const castsLeft = document.getElementById('casts-left');
+      if (enemy) enemy.textContent = countLiving(this.siege.defenders) + ' / ' + this.siege.defenders.length;
+      if (allies) allies.textContent = countLiving(this.siege.attackers) + ' / ' + this.siege.attackers.length;
+      if (defense) defense.textContent = String(remainingDefenseValue(this.siege.defenseAssets));
+      if (castsLeft) castsLeft.textContent = String(Math.max(0, SIEGE_RULES.maxCasts - this.castCount));
+    }
   }
   updateWorldReadout() {
     const position=document.getElementById('world-position');
@@ -1458,6 +1509,46 @@ class FrogWizardGame {
         this.debris.splice(index, 1);
       }
     }
+    this.maybeResolveSiege();
+  }
+
+  maybeResolveSiege() {
+    if (!this.siege || this.siege.outcome || this.castCount < SIEGE_RULES.maxCasts) return;
+    if (this.effects.some(effect => effect.kind === 'fire')) return;
+    const result = evaluateSiege(this.siege, this.castCount);
+    this.siege.outcome = result;
+    this.siege.phase = result.victory ? 'assault' : 'retreat';
+    this.siege.resultAge = 0;
+    const banner = document.getElementById('siege-result');
+    const title = document.getElementById('siege-result-title');
+    const copy = document.getElementById('siege-result-copy');
+    if (title) title.textContent = result.victory
+      ? (result.tier === 'decisive' ? 'THE VALLEY IS OURS' : 'THE SIEGE SUCCEEDS')
+      : 'THE ASSAULT IS REPULSED';
+    if (copy) copy.textContent = result.victory
+      ? 'Your army advances on the castle with ' + result.attackersAlive + ' troops. Enemy strength: ' + result.defenderPower + '.'
+      : result.reason === 'insufficient-casualties'
+        ? 'Only ' + result.enemyCasualties + ' of ' + result.requiredCasualties + ' required enemy troops were eliminated. Your army cannot break the line.'
+        : 'Your army has ' + result.attackersAlive + ' troops against an enemy strength of ' + result.defenderPower + '. The defenders hold.';
+    banner?.classList.add('visible');
+    this.status(result.victory
+      ? 'Siege successful · surviving troops are advancing on the castle'
+      : 'Siege failed · the surviving army is falling back');
+    this.updateHud();
+  }
+
+  updateSiege(dt) {
+    if (!this.siege?.outcome) return;
+    const targetZ = this.siege.outcome.victory ? this.siege.assaultTargetZ : this.siege.retreatTargetZ;
+    for (const unit of this.siege.attackers) {
+      if (!unit.alive) continue;
+      const delta = targetZ - unit.group.position.z;
+      if (Math.abs(delta) > .12) {
+        unit.group.position.z += Math.sign(delta) * Math.min(Math.abs(delta), dt * 2.8);
+        unit.group.position.y = this.worldStreamer.getHeightAt(unit.group.position.x, unit.group.position.z);
+        unit.group.rotation.y = delta < 0 ? 0 : Math.PI;
+      }
+    }
   }
 
   updateCamera(realDt){
@@ -1485,6 +1576,7 @@ class FrogWizardGame {
       this.updatePlayer(dt);
       this.updateProps(dt);
       this.updateEffects(dt);
+      this.updateSiege(dt);
       this.spellVFX.update(dt);
     }
     this.updateCamera(frameDelta);
@@ -1546,6 +1638,14 @@ function boot(){
       },
       camera: { yaw: game.cameraYaw, pitch: game.cameraPitch, orbiting: game.cameraPointer !== null },
       props: { destroyed: game.propsDestroyed, total: game.props.length },
+      siege: game.siege ? {
+        phase: game.siege.phase,
+        castsUsed: game.castCount,
+        attackersAlive: countLiving(game.siege.attackers),
+        defendersAlive: countLiving(game.siege.defenders),
+        defenseValue: remainingDefenseValue(game.siege.defenseAssets),
+        outcome: game.siege.outcome
+      } : null,
       loading: game.modelLoadState,
       world: {
         time: game.worldTime,
