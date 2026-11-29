@@ -1,15 +1,15 @@
 export const SIEGE_RAGDOLL_PHYSICS = Object.freeze({
-  gravity: 19.5,
-  airSpinDrag: 0.24,
-  groundFriction: 4.2,
-  groundSpinDrag: 3.4,
-  bounce: 0.14,
-  minimumBounceSpeed: 3.1,
+  gravity: 17.5,
+  airSpinDrag: 0.34,
+  groundFriction: 2.65,
+  groundSpinDrag: 2.25,
+  bounce: 0.035,
+  minimumBounceSpeed: 5.2,
   maximumBounces: 1,
-  settleSpinThreshold: 1.8,
-  settleDelay: 0.38,
-  maximumGroundTumble: 1.15,
-  settleDuration: 0.78,
+  settleSpinThreshold: 0.42,
+  settleDelay: 0.55,
+  maximumGroundTumble: 2.1,
+  settleDuration: 0.62,
   bodyRestDuration: 3.4,
   fadeDuration: 0.95
 });
@@ -83,16 +83,18 @@ function transitionToSettling(unit, ragdoll) {
   const rotation = bodyFor(unit).rotation;
   ragdoll.phase = 'settling';
   ragdoll.settleAge = 0;
+  // Preserve the actual impact pose: do not snap every casualty onto an
+  // identical side-lying mannequin pose. Let residual motion damp naturally.
   ragdoll.restPose = {
-    x: ragdoll.restTilt,
+    x: rotation.x + ragdoll.restTilt,
     y: rotation.y + ragdoll.restYaw,
-    z: ragdoll.fallSide * (Math.PI * 0.5 + ragdoll.restRoll)
+    z: rotation.z + ragdoll.restRoll
   };
-  ragdoll.velocity.x *= 0.18;
-  ragdoll.velocity.z *= 0.18;
-  ragdoll.angularVelocity.x = 0;
-  ragdoll.angularVelocity.y = 0;
-  ragdoll.angularVelocity.z = 0;
+  ragdoll.velocity.x *= 0.42;
+  ragdoll.velocity.z *= 0.42;
+  ragdoll.angularVelocity.x *= 0.24;
+  ragdoll.angularVelocity.y *= 0.24;
+  ragdoll.angularVelocity.z *= 0.24;
 }
 
 /** Build a deterministic, inert mannequin impulse from one Fireball blast. */
@@ -116,8 +118,10 @@ export function createSiegeRagdoll(unit, impact, blastRadius, directTarget = nul
   const nz = distance > 1e-4 ? dz / distance : Math.sin(fallbackAngle);
   const falloff = clamp(1 - distance / (blastRadius + 0.24), 0, 1);
   const directBonus = unit === directTarget ? 1 : 0;
-  const sideways = random(1) * (0.65 + falloff * 0.8);
-  const horizontalSpeed = 3.6 + falloff * 3.0 + directBonus * 1.15;
+  // Most of the blast impulse is horizontal. Only soldiers close to the
+  // centre (or hit directly) get enough lift for a pronounced airborne arc.
+  const sideways = random(1) * (0.35 + falloff * 1.15);
+  const horizontalSpeed = 1.15 + falloff * 4.1 + directBonus * 1.1;
   const body = bodyFor(unit);
   const halfExtents = getHalfExtents(unit);
   const support = unit.visual ? soldierSupportHeight(body.rotation, halfExtents) : 0;
@@ -128,13 +132,13 @@ export function createSiegeRagdoll(unit, impact, blastRadius, directTarget = nul
   return {
     velocity: {
       x: nx * horizontalSpeed - nz * sideways,
-      y: 4.7 + falloff * 2.2 + directBonus * 0.8,
+      y: 1.05 + falloff * 2.65 + directBonus * 0.85,
       z: nz * horizontalSpeed + nx * sideways
     },
     angularVelocity: {
-      x: Math.sign(random(2) || 1) * (1.7 + Math.abs(random(2)) * (1.5 + falloff * 0.7)),
-      y: random(3) * (0.75 + falloff * 1.1),
-      z: Math.sign(random(4) || 1) * (1.8 + Math.abs(random(4)) * (1.7 + falloff * 0.8))
+      x: Math.sign(random(2) || 1) * (0.55 + Math.abs(random(2)) * (1.05 + falloff * 1.1)),
+      y: random(3) * (0.35 + falloff * 0.85),
+      z: Math.sign(random(4) || 1) * (0.65 + Math.abs(random(4)) * (1.15 + falloff * 1.25))
     },
     halfExtents,
     height: initialClearance,
@@ -147,9 +151,9 @@ export function createSiegeRagdoll(unit, impact, blastRadius, directTarget = nul
     opacity: 1,
     removed: false,
     fallSide: random(5) < 0 ? -1 : 1,
-    restTilt: random(6) * 0.18,
-    restYaw: random(7) * 0.18,
-    restRoll: random(8) * 0.12,
+    restTilt: random(6) * 0.09,
+    restYaw: random(7) * 0.08,
+    restRoll: random(8) * 0.08,
     restPose: null
   };
 }
@@ -183,21 +187,21 @@ export function stepSiegeRagdoll(unit, ragdoll, dt, terrainHeightAt) {
       if (impactSpeed > SIEGE_RAGDOLL_PHYSICS.minimumBounceSpeed &&
           ragdoll.bounces < SIEGE_RAGDOLL_PHYSICS.maximumBounces) {
         velocity.y = impactSpeed * SIEGE_RAGDOLL_PHYSICS.bounce;
-        velocity.x *= 0.58;
-        velocity.z *= 0.58;
-        spin.x *= 0.58;
-        spin.y *= 0.58;
-        spin.z *= 0.58;
+        velocity.x *= 0.72;
+        velocity.z *= 0.72;
+        spin.x *= 0.72;
+        spin.y *= 0.72;
+        spin.z *= 0.72;
         ragdoll.bounces++;
       } else {
         velocity.y = 0;
         ragdoll.phase = 'grounded';
         ragdoll.groundTime = 0;
-        velocity.x *= 0.7;
-        velocity.z *= 0.7;
-        spin.x *= 0.62;
-        spin.y *= 0.62;
-        spin.z *= 0.62;
+        velocity.x *= 0.82;
+        velocity.z *= 0.82;
+        spin.x *= 0.78;
+        spin.y *= 0.78;
+        spin.z *= 0.78;
       }
     }
   } else if (ragdoll.phase === 'grounded') {
@@ -220,7 +224,7 @@ export function stepSiegeRagdoll(unit, ragdoll, dt, terrainHeightAt) {
     }
   } else if (ragdoll.phase === 'settling') {
     ragdoll.settleAge += dt;
-    const alpha = 1 - Math.exp(-dt * 5.2);
+    const alpha = 1 - Math.exp(-dt * 3.4);
     body.rotation.x += angleDelta(body.rotation.x, ragdoll.restPose.x) * alpha;
     body.rotation.y += angleDelta(body.rotation.y, ragdoll.restPose.y) * alpha;
     body.rotation.z += angleDelta(body.rotation.z, ragdoll.restPose.z) * alpha;
