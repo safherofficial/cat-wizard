@@ -833,7 +833,7 @@ class FrogWizardGame {
 
     const rayEnd = ray.origin.clone().addScaledVector(ray.direction, maxAimDistance);
     const staticColliders = this.obstacles
-      .filter(obstacle => obstacle.fixed && !obstacle.destroyed &&
+      .filter(obstacle => obstacle.fixed && !obstacle.destroyed && obstacle.projectileCollision !== false &&
         Number.isFinite(obstacle.projectileRadius ?? obstacle.radius))
       .map(obstacle => ({
         center: {
@@ -1004,7 +1004,7 @@ class FrogWizardGame {
       });
     }
     for (const obstacle of this.obstacles) {
-      if (!obstacle.fixed || obstacle.destroyed) continue;
+      if (!obstacle.fixed || obstacle.destroyed || obstacle.projectileCollision === false) continue;
       colliders.push({
         center: {
           x: obstacle.x,
@@ -1068,8 +1068,10 @@ class FrogWizardGame {
     );
     if (direction.lengthSq() < 0.001) direction.set(rand(-1,1), rand(-1,1));
     direction.normalize();
-    prop.velocity.addScaledVector(direction, impulse * 0.16);
-    prop.spin += rand(-1,1) * Math.max(0.3, impulse * 0.05);
+    const structuralFactor = prop.kind === 'castle' ? 0.012 : 0.16;
+    const rotationalFactor = prop.kind === 'castle' ? 0.004 : 0.05;
+    prop.velocity.addScaledVector(direction, impulse * structuralFactor);
+    prop.spin += rand(-1,1) * Math.max(prop.kind === 'castle' ? 0.025 : 0.3, impulse * rotationalFactor);
     prop.hp -= damage;
     if (prop.kind === 'castle' && prop.mat && prop.initialHp > 0) {
       const damageRatio = 1 - Math.max(0, prop.hp) / prop.initialHp;
@@ -1207,7 +1209,7 @@ class FrogWizardGame {
       );
       fragment.position.set(
         pos.x + cos * localX + sin * localZ,
-        pos.y + rand(.35, Math.max(.55, Math.min(p.height * .78, 3.8))),
+        pos.y + rand(.25, Math.max(.55, Math.min(p.height * .88, 9))),
         pos.z - sin * localX + cos * localZ
       );
       fragment.rotation.set(rand(0, Math.PI), rand(0, Math.PI), rand(0, Math.PI));
@@ -1318,7 +1320,7 @@ class FrogWizardGame {
 
     const nearbyWorldTrees=this.worldStreamer.getNearbyColliders(nextX,nextZ,18);
     for(const obstacle of [...this.obstacles,...nearbyWorldTrees]){
-      if(obstacle.destroyed)continue;
+      if(obstacle.destroyed || obstacle.playerCollision === false)continue;
       const ox=obstacle.fixed?obstacle.x:obstacle.group.position.x;
       const oz=obstacle.fixed?obstacle.z:obstacle.group.position.z;
       const dx=this.player.position.x-ox,dz=this.player.position.z-oz;
