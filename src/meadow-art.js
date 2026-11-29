@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { advanceFireballCinematic, renderFireballCinematicOverlay } from './fireball-cinematic.js';
 
 const TAU=Math.PI*2;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -1092,13 +1093,38 @@ export function buildMeadowArena(game){
 export function animateMeadow(game,dt){
   if (game.player && game.firstPersonMode) {
     const p = game.player.position;
-    // First-person camera is attached to the player without follow-camera lag.
-    // Mouse drag changes look pitch around the original neutral orbit angle.
+    // First-person camera stays player-anchored; the cinematic director only
+    // steers its look, lens and tiny recoil offsets while the projectile is live.
     const neutralPitch = Math.atan2(6.05, 10.25);
     const viewPitch = THREE.MathUtils.clamp(neutralPitch - game.cameraPitch - .085, -.72, .24);
-    game.camera.position.set(p.x, p.y + 1.62, p.z);
-    game.camera.rotation.order = 'YXZ';
-    game.camera.rotation.set(viewPitch, game.cameraYaw, 0, 'YXZ');
+    const cinematic = game.fireballCinematic;
+    if (cinematic?.active) {
+      advanceFireballCinematic(
+        cinematic, dt,
+        p.x, p.y + 1.62, p.z,
+        game.cameraYaw, viewPitch
+      );
+      game.camera.position.set(
+        p.x + cinematic.offsetX,
+        p.y + 1.62 + cinematic.offsetY,
+        p.z + cinematic.offsetZ
+      );
+      game.camera.rotation.order = 'YXZ';
+      game.camera.rotation.set(cinematic.pitch, cinematic.yaw, cinematic.roll, 'YXZ');
+      if (Math.abs(game.camera.fov - cinematic.fov) > 0.015) {
+        game.camera.fov = cinematic.fov;
+        game.camera.updateProjectionMatrix();
+      }
+    } else {
+      game.camera.position.set(p.x, p.y + 1.62, p.z);
+      game.camera.rotation.order = 'YXZ';
+      game.camera.rotation.set(viewPitch, game.cameraYaw, 0, 'YXZ');
+      if (Math.abs(game.camera.fov - game.baseCameraFov) > 0.015) {
+        game.camera.fov = game.baseCameraFov;
+        game.camera.updateProjectionMatrix();
+      }
+    }
+    renderFireballCinematicOverlay(game.fireballCinematicOverlay, cinematic);
     game.camera.updateMatrixWorld(true);
   } else if (game.player) {
     const p = game.player.position;

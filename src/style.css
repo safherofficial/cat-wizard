@@ -109,3 +109,55 @@ kbd{border-color:#849d8a6b;background:#fffdf4;color:#405c5c}
   .hud-left{width:min(244px,calc(100% - 20px));gap:5px}
   .hud-card{padding:7px 8px}
 }
+
+
+/* Fireball launch-to-impact cinematic camera treatment */
+.fireball-cinematic-overlay{
+  --fireball-bars:0%;
+  --fireball-flash:0;
+  --fireball-vignette:0;
+  position:absolute;
+  z-index:2;
+  inset:0;
+  overflow:hidden;
+  pointer-events:none;
+  opacity:0;
+  transition:opacity .12s linear;
+}
+.fireball-cinematic-overlay.is-active{opacity:1}
+.fireball-cinematic-bar{
+  position:absolute;
+  z-index:3;
+  left:0;
+  width:100%;
+  height:var(--fireball-bars);
+  background:linear-gradient(180deg,rgba(12,9,10,.94),rgba(12,9,10,.82) 72%,rgba(12,9,10,0));
+  box-shadow:0 0 24px rgba(24,12,8,.28);
+  will-change:height;
+}
+.fireball-cinematic-bar--top{top:0}
+.fireball-cinematic-bar--bottom{
+  bottom:0;
+  transform:rotate(180deg);
+}
+.fireball-cinematic-vignette{
+  position:absolute;
+  z-index:1;
+  inset:0;
+  opacity:var(--fireball-vignette);
+  background:radial-gradient(ellipse at 50% 46%,rgba(33,16,5,0) 34%,rgba(57,20,7,.16) 69%,rgba(25,10,7,.58) 100%);
+  mix-blend-mode:multiply;
+}
+.fireball-cinematic-flash{
+  position:absolute;
+  z-index:2;
+  inset:0;
+  opacity:var(--fireball-flash);
+  background:
+    radial-gradient(ellipse at 52% 47%,rgba(255,250,221,.88) 0%,rgba(255,219,159,.62) 13%,rgba(255,133,61,.2) 38%,rgba(255,74,25,0) 72%),
+    linear-gradient(110deg,rgba(255,184,100,.08),rgba(255,240,201,.24),rgba(255,103,39,.08));
+  mix-blend-mode:screen;
+}
+@media(prefers-reduced-motion:reduce){
+  .fireball-cinematic-overlay{transition:none}
+}
