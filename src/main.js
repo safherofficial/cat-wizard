@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { SpellVFX } from './spell-vfx.js';
 import { clone as cloneSkinnedModel } from 'three/addons/utils/SkeletonUtils.js';
 import { buildLighting as buildArtLighting, animateWorld } from './world-art.js';
-import { buildSiegeArena, siegeTerrainHeightAt } from './siege-arena.js';
+import { buildSiegeArena, siegeTerrainHeightAt, SIEGE_CAMERA_PITCH } from './siege-arena.js';
 import { SIEGE_RULES, applySiegeBlast, countLiving, evaluateSiege, remainingDefenseValue } from './siege-rules.js';
 import { recognizeGesture } from './gesture.js';
 import { FIREBALL_TRAJECTORY, ballisticPositionAt, findNearestSphereHit } from './fireball-trajectory.js';
@@ -62,9 +62,9 @@ class FrogWizardGame {
     this.cameraLook = new THREE.Vector3(0,0,-2);
     this.firstPersonMode = true;
     this.aimRaycaster = new THREE.Raycaster();
-    // Orbit defaults reproduce the existing follow-camera framing.
+    // Start pitched down from the mountain ridge toward the valley formations.
     this.cameraYaw = 0;
-    this.cameraPitch = .94;
+    this.cameraPitch = SIEGE_CAMERA_PITCH;
     this.cameraDistance = Math.hypot(6.05,10.25);
     this.cameraPointer = null;
     this.cameraLastPointer = null;
