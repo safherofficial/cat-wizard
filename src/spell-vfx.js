@@ -134,7 +134,7 @@ export class SpellVFX {
       color: '#ffffff',
       transparent: true,
       blending: THREE.NormalBlending,
-      opacity: 0.38,
+      opacity: 0.32,
       depthWrite: false,
       toneMapped: false,
       side: THREE.DoubleSide
