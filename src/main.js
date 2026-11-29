@@ -28,6 +28,7 @@ import { buildDestructibleCastle } from './castle.js';
 import './style.css';
 
 const W = 26, D = 15, clamp = (v,a,b) => Math.max(a,Math.min(b,v));
+const MAX_DETAILED_FIREBALL_CASUALTIES = 8;
 const MAIN_CHARACTER_MODEL_URL = `${import.meta.env.BASE_URL}assets/new-character.glb`;
 const SIEGE_SOLDIER_MODEL_URL = `${import.meta.env.BASE_URL}assets/soldier-rigged.glb`;
 const rand = (a,b) => a + Math.random() * (b-a);
@@ -208,8 +209,11 @@ class FrogWizardGame {
         try {
           const source = gltf.scene || gltf.scenes?.[0];
           if (!source) throw new Error('The soldier GLB has no usable scene.');
+          const detailedDefenders = Array.isArray(this.siege.defenders)
+            ? this.siege.defenders
+            : [];
           const crowd = replaceSiegeTroopsWithSoldierModel(
-            THREE, source, this.siege.attackers, this.siege.defenders,
+            THREE, source, this.siege.attackers, detailedDefenders,
             this.siege.fallbackCrowd
           );
           this.siegeSoldierModelCount = crowd.total;
@@ -1066,6 +1070,7 @@ class FrogWizardGame {
         .filter(unit => unit.alive).map(unit => unit.group) : []),
       ...(this.siege ? [
         this.siege.fallbackCrowd,
+        this.siege.massDefenders?.aimCollider,
         ...this.scene.children.filter(object =>
           object.isInstancedMesh && object.name.startsWith('SiegeCrowdLOD_')
         )
@@ -1112,12 +1117,19 @@ class FrogWizardGame {
       ).normalize();
     } else if (meshHit) {
       aimPoint = meshHit.point.clone();
-      surfaceNormal = meshHit.face?.normal
-        ? meshHit.face.normal.clone().applyMatrix3(
-            new THREE.Matrix3().getNormalMatrix(meshHit.object.matrixWorld)
-          ).normalize()
-        : ray.direction.clone().negate();
-      if (surfaceNormal.dot(ray.direction) > 0) surfaceNormal.negate();
+      if (meshHit.object.userData?.siegeMassArmy) {
+        // The broad-phase army collider is only an aiming aid. Send the Fireball
+        // toward the actual local ground elevation, not the invisible box roof.
+        aimPoint.y = siegeTerrainHeightAt(aimPoint.x, aimPoint.z) + 0.72;
+        surfaceNormal = new THREE.Vector3(0, 1, 0);
+      } else {
+        surfaceNormal = meshHit.face?.normal
+          ? meshHit.face.normal.clone().applyMatrix3(
+              new THREE.Matrix3().getNormalMatrix(meshHit.object.matrixWorld)
+            ).normalize()
+          : ray.direction.clone().negate();
+        if (surfaceNormal.dot(ray.direction) > 0) surfaceNormal.negate();
+      }
     } else if (ray.direction.y < -.01) {
       // Fallback for procedural ground when no render mesh is under the ray.
       const groundHeightAt = (x, z) => this.siege ? siegeTerrainHeightAt(x, z) : this.worldStreamer.getHeightAt(x, z);
@@ -1301,7 +1313,15 @@ class FrogWizardGame {
         target: obstacle
       });
     }
-    return findNearestSphereHit(start, end, colliders, FIREBALL_TRAJECTORY.projectileRadius);
+    const nearestUnitOrPropHit = findNearestSphereHit(
+      start, end, colliders, FIREBALL_TRAJECTORY.projectileRadius
+    );
+    const massArmyHit = this.siege?.massDefenders?.intersectSegment?.(
+      start, end, FIREBALL_TRAJECTORY.projectileRadius
+    ) || null;
+    return massArmyHit && (!nearestUnitOrPropHit || massArmyHit.t < nearestUnitOrPropHit.t)
+      ? massArmyHit
+      : nearestUnitOrPropHit;
   }
 
   explodeFireball(point, directTarget = null) {
@@ -1374,11 +1394,29 @@ class FrogWizardGame {
     });
     if (this.siege) {
       const killed = applySiegeBlast(this.siege, point, blastRadius, directTarget);
-      killed.forEach(unit => {
-        const color = unit.faction === 'defender' ? '#f07848' : '#f2d18a';
-        // Crowd LOD soldiers become a real rig at the instant they die, so
-        // every casualty retains the same damage-scaled Fireball death effect.
+      // The former pipeline cloned and anatomically split every casualty in
+      // the same frame. Keep close-up dismemberment cinematic, but hard-cap it:
+      // distant mass casualties are removed from the crowd with no new rigs.
+      const detailedCasualties = new Set(
+        [...killed]
+          .sort((a, b) => {
+            const da = a.group.position.distanceToSquared(point);
+            const db = b.group.position.distanceToSquared(point);
+            return da - db;
+          })
+          .slice(0, MAX_DETAILED_FIREBALL_CASUALTIES)
+      );
+      for (const unit of killed) {
         hideSiegeCrowdUnit(unit);
+        if (!detailedCasualties.has(unit)) {
+          unit.group.visible = false;
+          unit.group.parent?.remove(unit.group);
+          unit.ragdoll = { removed: true, simplified: true };
+          unit.removed = true;
+          continue;
+        }
+
+        const color = unit.faction === 'defender' ? '#f07848' : '#f2d18a';
         materializeSiegeSoldierForDeath(unit);
         const dismemberment = createSiegeSoldierFragments(THREE, unit, unit.lastBlastDamage, point);
         if (dismemberment?.fragments?.length) {
@@ -1386,8 +1424,6 @@ class FrogWizardGame {
             this.scene.add(fragment.object);
             this.debris.push(fragment);
           });
-          // Replace the intact skinned soldier with posed, independently
-          // ballistic body sections; stronger hits create finer fragments.
           unit.group.visible = false;
           unit.group.parent?.remove(unit.group);
           unit.ragdoll = { removed: true, dismembered: true, tier: dismemberment.tier };
@@ -1401,11 +1437,20 @@ class FrogWizardGame {
           unit.ragdoll = createSiegeRagdoll(unit, point, blastRadius, directTarget);
           this.burst(new THREE.Vector3(unit.group.position.x, unit.group.position.y + .9, unit.group.position.z), color, 3, .42);
         }
-      });
-      if (killed.length) {
-        const enemyKills = killed.filter(unit => unit.faction === 'defender').length;
-        const friendlyLosses = killed.length - enemyKills;
-        this.status('Fireball impact · ' + enemyKills + ' enemy down' + (enemyKills === 1 ? '' : 's') +
+      }
+
+      const massCasualties = this.siege.lastMassBlast?.casualties || 0;
+      if (massCasualties > 0) {
+        // A handful of shared-style impact sparks communicates the scale of
+        // the losses without spawning thousands of fragments or physics bodies.
+        this.burst(point, '#f07848', Math.min(12, Math.max(3, Math.ceil(massCasualties / 240))), 1.15);
+      }
+
+      if (killed.length || massCasualties) {
+        const enemyKills = massCasualties +
+          killed.filter(unit => unit.faction === 'defender').length;
+        const friendlyLosses = killed.filter(unit => unit.faction === 'attacker').length;
+        this.status('Fireball impact · ' + enemyKills.toLocaleString('en-US') + ' enemy down' +
           (friendlyLosses ? ' · ' + friendlyLosses + ' ally lost' + (friendlyLosses === 1 ? '' : 'es') : ''));
       }
       this.updateHud();
