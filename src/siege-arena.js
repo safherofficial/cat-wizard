@@ -1,8 +1,33 @@
 import * as THREE from 'three';
 import { SIEGE_RULES } from './siege-rules.js';
 
-export const SIEGE_CAMERA_PITCH = 1.02;
-export const SIEGE_PLAYER_START = Object.freeze({ x: 0, z: 6 });
+export const SIEGE_CAMERA_PITCH = 0.94;
+export const SIEGE_PLAYER_START = Object.freeze({ x: 0, z: 30 });
+export const SIEGE_PLAYER_MOVEMENT_RADIUS = 4.2;
+export const SIEGE_OVERLOOK_FLOOR_HEIGHT = 1.67;
+
+export function constrainWizardToOverlook(position, velocity = { x: 0, z: 0 }) {
+  const dx = position.x - SIEGE_PLAYER_START.x;
+  const dz = position.z - SIEGE_PLAYER_START.z;
+  const distance = Math.hypot(dx, dz);
+  const speedX = Number.isFinite(velocity.x) ? velocity.x : 0;
+  const speedZ = Number.isFinite(velocity.z) ? velocity.z : 0;
+
+  if (distance <= SIEGE_PLAYER_MOVEMENT_RADIUS || distance < 1e-8) {
+    return { x: position.x, z: position.z, velocityX: speedX, velocityZ: speedZ, constrained: false };
+  }
+
+  const nx = dx / distance;
+  const nz = dz / distance;
+  const outwardSpeed = speedX * nx + speedZ * nz;
+  return {
+    x: SIEGE_PLAYER_START.x + nx * SIEGE_PLAYER_MOVEMENT_RADIUS,
+    z: SIEGE_PLAYER_START.z + nz * SIEGE_PLAYER_MOVEMENT_RADIUS,
+    velocityX: outwardSpeed > 0 ? speedX - nx * outwardSpeed : speedX,
+    velocityZ: outwardSpeed > 0 ? speedZ - nz * outwardSpeed : speedZ,
+    constrained: true
+  };
+}
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const smoothstep = (a, b, value) => {
@@ -394,6 +419,106 @@ function buildReinforcedGate(game) {
   );
 }
 
+export function buildWizardOverlook(game) {
+  if (!game?.scene?.isObject3D) {
+    throw new TypeError('A Three.js scene is required to build the wizard overlook.');
+  }
+
+  const baseHeight = siegeTerrainHeightAt(SIEGE_PLAYER_START.x, SIEGE_PLAYER_START.z);
+  const group = new THREE.Group();
+  group.name = 'WizardsHighCrownOverlook';
+  group.position.set(SIEGE_PLAYER_START.x, baseHeight, SIEGE_PLAYER_START.z);
+
+  const basalt = new THREE.MeshStandardMaterial({ color: '#555b60', roughness: 0.92, metalness: 0.12, flatShading: true });
+  const darkStone = new THREE.MeshStandardMaterial({ color: '#343b43', roughness: 0.84, metalness: 0.16, flatShading: true });
+  const gold = new THREE.MeshStandardMaterial({ color: '#c69a5c', roughness: 0.42, metalness: 0.72 });
+  const rune = new THREE.MeshStandardMaterial({ color: '#79bfd0', emissive: '#347f9b', emissiveIntensity: 0.72, roughness: 0.3, metalness: 0.24 });
+  const banner = new THREE.MeshStandardMaterial({ color: '#294c78', roughness: 0.9, side: THREE.DoubleSide });
+
+  const addDisc = (radiusTop, radiusBottom, height, y, material, segments = 32) => {
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radiusTop, radiusBottom, height, segments), material);
+    mesh.position.y = y;
+    mesh.receiveShadow = true;
+    mesh.castShadow = true;
+    group.add(mesh);
+    return mesh;
+  };
+
+  // A three-tiered basalt crown sits proud of the ridge instead of blending into the path.
+  addDisc(9.2, 10.1, 0.82, 0.41, darkStone, 16);
+  addDisc(8.55, 9.2, 0.35, 0.995, basalt, 32);
+  addDisc(7.85, 8.55, 0.5, 1.42, darkStone, 32);
+
+  const addRing = (radius, thickness, y, material) => {
+    const mesh = new THREE.Mesh(new THREE.TorusGeometry(radius, thickness, 8, 72), material);
+    mesh.rotation.x = Math.PI / 2;
+    mesh.position.y = y;
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    group.add(mesh);
+    return mesh;
+  };
+  addRing(9.0, 0.095, 0.87, gold);
+  addRing(8.15, 0.07, 1.22, gold);
+  addRing(6.6, 0.055, SIEGE_OVERLOOK_FLOOR_HEIGHT + 0.018, gold);
+  addRing(4.95, 0.035, SIEGE_OVERLOOK_FLOOR_HEIGHT + 0.02, rune);
+
+  // Two monumental ward-pillars frame the valley; the centre remains open for spell aiming.
+  for (const side of [-1, 1]) {
+    const pillar = new THREE.Group();
+    pillar.position.set(side * 7.18, SIEGE_OVERLOOK_FLOOR_HEIGHT, -1.75);
+    group.add(pillar);
+
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.62, 6.6, 8), basalt);
+    shaft.position.y = 3.3;
+    shaft.castShadow = true;
+    shaft.receiveShadow = true;
+    pillar.add(shaft);
+
+    const base = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.38, 1.55), darkStone);
+    base.position.y = 0.19;
+    base.castShadow = true;
+    pillar.add(base);
+
+    const capital = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.42, 1.2), gold);
+    capital.position.y = 6.6;
+    capital.castShadow = true;
+    pillar.add(capital);
+
+    const crest = new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 0), rune);
+    crest.position.y = 7.15;
+    crest.castShadow = true;
+    pillar.add(crest);
+
+    const sigil = new THREE.Mesh(new THREE.BoxGeometry(0.09, 2.45, 0.045), rune);
+    sigil.position.set(0, 3.5, -0.405);
+    pillar.add(sigil);
+
+    const flagPole = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.05, 2.9, 6), gold);
+    flagPole.position.set(side * 0.68, 6.45, 0.05);
+    pillar.add(flagPole);
+
+    const cloth = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 1.85), banner);
+    cloth.position.set(side * 1.22, 6.45, 0.05);
+    cloth.rotation.y = side * -0.16;
+    pillar.add(cloth);
+  }
+
+  // A small front-facing arcane compass marks the wizard's firing position.
+  for (let index = 0; index < 8; index++) {
+    const angle = index * Math.PI / 4;
+    const marker = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.34, 0.035), gold);
+    marker.position.set(Math.sin(angle) * 5.75, SIEGE_OVERLOOK_FLOOR_HEIGHT + 0.025, Math.cos(angle) * 5.75);
+    marker.rotation.y = angle;
+    group.add(marker);
+  }
+
+  game.scene.add(group);
+  game.siegeOverlook = group;
+  game.siegeOverlookMaterials = { basalt, darkStone, gold, rune, banner };
+  return { group, x: SIEGE_PLAYER_START.x, z: SIEGE_PLAYER_START.z, y: baseHeight + SIEGE_OVERLOOK_FLOOR_HEIGHT };
+}
+
 export function buildSiegeArena(game) {
   if (!game?.scene || !Array.isArray(game.props) || !Array.isArray(game.obstacles)) {
     throw new TypeError('A scene, props array and obstacles array are required to build the siege arena.');
@@ -410,6 +535,7 @@ export function buildSiegeArena(game) {
   terrain.receiveShadow = true;
   game.scene.add(terrain);
   game.meadowTerrainMeshes = [terrain];
+  const overlook = buildWizardOverlook(game);
 
   if (game.sunLight) {
     game.sunLight.position.set(-78, 118, 52);
@@ -476,11 +602,7 @@ export function buildSiegeArena(game) {
     attackers,
     defenders,
     defenseAssets,
-    overlook: {
-      x: SIEGE_PLAYER_START.x,
-      z: SIEGE_PLAYER_START.z,
-      y: siegeTerrainHeightAt(SIEGE_PLAYER_START.x, SIEGE_PLAYER_START.z)
-    },
+    overlook,
     castleAnchor: { x: 0, z: -112, y: siegeTerrainHeightAt(0, -112) },
     counts: { attackers: attackers.length, defenders: defenders.length, defenseValue: SIEGE_RULES.initialDefenseValue }
   };
