@@ -221,8 +221,8 @@ export function createSiegeRagdoll(unit, impact, blastRadius, directTarget = nul
   const nz = distance > 1e-4 ? dz / distance : Math.sin(fallbackAngle);
   const falloff = clamp(1 - distance / (blastRadius + 0.24), 0, 1);
   const directBonus = unit === directTarget ? 1 : 0;
-  // Most of the blast impulse is horizontal. Only soldiers close to the
-  // centre (or hit directly) get enough lift for a pronounced airborne arc.
+  // The blast now gives every exposed casualty a clear vertical launch;
+  // the radial falloff makes centre hits soar far above edge-of-blast troops.
   const sideways = random(1) * (0.35 + falloff * 1.15);
   const horizontalSpeed = 1.15 + falloff * 4.1 + directBonus * 1.1;
   const body = bodyFor(unit);
