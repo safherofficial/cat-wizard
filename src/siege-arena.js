@@ -473,21 +473,6 @@ export function buildWizardOverlook(game) {
     group.add(inlay);
   }
 
-  const groundMark = new THREE.Mesh(new THREE.TorusGeometry(2.35, 0.035, 6, 64), runeMaterial);
-  groundMark.name = 'SummitArcaneMark';
-  groundMark.rotation.x = Math.PI / 2;
-  groundMark.position.y = 0.035;
-  groundMark.castShadow = false;
-  groundMark.receiveShadow = false;
-  group.add(groundMark);
-  for (let index = 0; index < 6; index++) {
-    const angle = index * Math.PI / 3;
-    const marker = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.22, 0.035), runeMaterial);
-    marker.position.set(Math.sin(angle) * 2.35, 0.045, Math.cos(angle) * 2.35);
-    marker.rotation.y = angle;
-    group.add(marker);
-  }
-
   game.scene.add(group);
   game.siegeOverlook = group;
   game.siegeOverlookMaterials = { rockMaterial, darkRockMaterial, runeMaterial };
