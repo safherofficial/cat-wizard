@@ -298,11 +298,38 @@ export class WorldStreamer {
     terrain.receiveShadow = true;
     const population = makeTreeRecords(chunkX, chunkZ);
     const rocks = makeRockRecords(chunkX, chunkZ);
+    const projectileColliders = [];
+    for (const tree of population.trees) {
+      projectileColliders.push({
+        x: tree.x,
+        z: tree.z,
+        centerY: tree.baseY + tree.trunkHeight * 0.5,
+        radius: Math.max(0.3, tree.trunkWidth * 1.3),
+        kind: 'tree-trunk'
+      });
+      projectileColliders.push({
+        x: tree.x,
+        z: tree.z,
+        centerY: tree.baseY + tree.trunkHeight + tree.crownHeight * 0.36,
+        radius: Math.max(0.85, tree.crownWidth * 0.66),
+        kind: 'tree-canopy'
+      });
+    }
+    for (const rock of rocks) {
+      projectileColliders.push({
+        x: rock.x,
+        z: rock.z,
+        centerY: rock.y,
+        radius: rock.size * 0.82,
+        kind: 'rock'
+      });
+    }
     this.scene.add(terrain);
     return {
       terrain,
       trees: population.trees,
       colliders: population.colliders,
+      projectileColliders,
       rocks
     };
   }
@@ -417,6 +444,27 @@ export class WorldStreamer {
         for (const collider of chunk.colliders) {
           if (Math.abs(collider.x - x) <= range + collider.radius &&
               Math.abs(collider.z - z) <= range + collider.radius) nearby.push(collider);
+        }
+      }
+    }
+    return nearby;
+  }
+
+  getNearbyProjectileColliders(x, z, range = 24) {
+    const minChunkX = Math.floor((x - range) / WORLD_CHUNK_SIZE);
+    const maxChunkX = Math.floor((x + range) / WORLD_CHUNK_SIZE);
+    const minChunkZ = Math.floor((z - range) / WORLD_CHUNK_SIZE);
+    const maxChunkZ = Math.floor((z + range) / WORLD_CHUNK_SIZE);
+    const nearby = [];
+    for (let chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
+      for (let chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
+        const chunk = this.chunks.get(chunkX + ':' + chunkZ);
+        if (!chunk) continue;
+        for (const collider of chunk.projectileColliders) {
+          if (
+            Math.abs(collider.x - x) <= range + collider.radius &&
+            Math.abs(collider.z - z) <= range + collider.radius
+          ) nearby.push(collider);
         }
       }
     }

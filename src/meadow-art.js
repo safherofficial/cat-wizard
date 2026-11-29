@@ -335,7 +335,7 @@ function addTree(game,x,z,scale=1,phase=0,variant=0){
   }
   leafMesh.castShadow=true;leafMesh.receiveShadow=true;crown.add(leafMesh);
   game.treeTops.push({group:crown,phase,amount:.028+r()*.03});
-  game.obstacles.push({x,z,radius:.72*scale,fixed:true});
+  game.obstacles.push({x,z,radius:.72*scale,fixed:true,projectileCenterY:2.55*scale,projectileRadius:1.55*scale});
 }
 
 function addBush(game,x,z,scale=1,variant=0){
@@ -457,6 +457,7 @@ function addRockScatter(game){
       dummy.rotation.set(random()*.24,random()*TAU,(random()-.5)*.28);
       dummy.updateMatrix();rocks.setMatrixAt(rockIndex,dummy.matrix);
       color.set(rockPalette[Math.floor(random()*rockPalette.length)]);rocks.setColorAt(rockIndex,color);
+      game.obstacles.push({x,z,radius:Math.max(sx,sz)*.68,fixed:true,projectileCenterY:baseY+.72*sy,projectileRadius:Math.max(sx,sz)*.78});
       rockIndex++;
     }
     for(let i=0;i<2;i++){
@@ -482,7 +483,7 @@ function addStandingStone(game,x,z,height=2.1,lean=0){
   stone.scale.set(.72,height,0.48);stone.position.y=height*.55;stone.castShadow=true;stone.receiveShadow=true;group.add(stone);
   const rune=new THREE.Mesh(new THREE.BoxGeometry(.045,height*.38,.025),new THREE.MeshBasicMaterial({color:'#e4c985',transparent:true,opacity:.65}));
   rune.position.set(0,height*.6,.34);group.add(rune);
-  game.obstacles.push({x,z,radius:.62,fixed:true});
+  game.obstacles.push({x,z,radius:.62,fixed:true,projectileCenterY:height*.55,projectileRadius:Math.max(.75,height*.56)});
 }
 
 export const MUSHROOM_PATCH_LAYOUT = Object.freeze([
@@ -1049,7 +1050,9 @@ export function buildMeadowArena(game){
 
   // Small landmarks in the distance make the meadow feel like a place.
   addCottage(game,-8.9,-12.1);
+  game.obstacles.push({x:-8.9,z:-12.1,radius:2.25,fixed:true,projectileCenterY:1.75,projectileRadius:2.45});
   addWindmill(game,8.9,-12.4);
+  game.obstacles.push({x:8.9,z:-12.4,radius:1.8,fixed:true,projectileCenterY:3.1,projectileRadius:2.15});
   [[-4.9,-10.4],[0,-11.8],[4.3,-10.6]].forEach(([x,z],i)=>addStandingStone(game,x,z,2.0+(i%2)*.5,(i-1)*.08));
 
   const trees=[

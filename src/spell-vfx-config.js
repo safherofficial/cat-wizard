@@ -19,46 +19,6 @@ export const SPELL_VFX_PRESETS = Object.freeze({
     colors: ['#fff6bb', '#ffb34f', '#ff532b'],
     force: [0, 2.8, 0],
     turbulence: true
-  }),
-  Thunderbolt: freezePreset({
-    mode: 'burst',
-    count: 64,
-    life: [.2, .58],
-    speed: [6.5, 13],
-    size: [.075, .2],
-    colors: ['#ffffff', '#fff1a6', '#53d9ff'],
-    force: [0, -.45, 0]
-  }),
-  Frost: freezePreset({
-    mode: 'burst',
-    count: 76,
-    life: [.58, 1.24],
-    speed: [2.4, 5.4],
-    size: [.1, .28],
-    colors: ['#f4ffff', '#9be8ff', '#579fff'],
-    force: [0, 1.2, 0],
-    turbulence: true
-  }),
-  Gravity: freezePreset({
-    mode: 'orbit',
-    rate: 64,
-    duration: 1.12,
-    life: [.72, 1.25],
-    speed: [.12, .72],
-    size: [.075, .19],
-    colors: ['#f5eaff', '#bd8aff', '#6550dc'],
-    orbit: [1.35, 3.65],
-    orbitAxis: [0, 0, 1]
-  }),
-  Chaos: freezePreset({
-    mode: 'burst',
-    count: 92,
-    life: [.5, 1.28],
-    speed: [3.2, 8.2],
-    size: [.11, .3],
-    colors: ['#fff2a6', '#ff78d0', '#8cecff'],
-    force: [0, .85, 0],
-    turbulence: true
   })
 });
 
