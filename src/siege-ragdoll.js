@@ -2,9 +2,14 @@ import { Euler, Quaternion } from 'three';
 
 export const SIEGE_RAGDOLL_PHYSICS = Object.freeze({
   gravity: 17.5,
-  launchLiftBase: 4.8,
-  launchLiftByExposure: 7.2,
-  launchLiftDirectBonus: 3.0,
+  // Minimum vertical impulse gives every unit inside the blast a clear 4m+ arc.
+  launchLiftBase: 12.2,
+  launchLiftByExposure: 3.2,
+  launchLiftDirectBonus: 1.8,
+  // The shockwave also pushes outward, so victims travel on a diagonal arc.
+  launchRadialBase: 3.2,
+  launchRadialByExposure: 3.8,
+  launchRadialDirectBonus: 1.1,
   airSpinDrag: 0.34,
   groundFriction: 2.65,
   groundSpinDrag: 2.25,
@@ -224,7 +229,9 @@ export function createSiegeRagdoll(unit, impact, blastRadius, directTarget = nul
   // The blast now gives every exposed casualty a clear vertical launch;
   // the radial falloff makes centre hits soar far above edge-of-blast troops.
   const sideways = random(1) * (0.35 + falloff * 1.15);
-  const horizontalSpeed = 1.15 + falloff * 4.1 + directBonus * 1.1;
+  const horizontalSpeed = SIEGE_RAGDOLL_PHYSICS.launchRadialBase +
+    falloff * SIEGE_RAGDOLL_PHYSICS.launchRadialByExposure +
+    directBonus * SIEGE_RAGDOLL_PHYSICS.launchRadialDirectBonus;
   const body = bodyFor(unit);
   const halfExtents = getHalfExtents(unit);
   const support = unit.visual ? soldierSupportHeight(body.rotation, halfExtents) : 0;

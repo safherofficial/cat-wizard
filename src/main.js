@@ -511,7 +511,7 @@ class FrogWizardGame {
     this.fireballGlyphTimer = window.setTimeout(() => {
       this.fireballGlyph?.classList.remove('is-burning');
       this.fireballGlyphTimer = null;
-    }, 1650);
+    }, 1150);
   }
 
   loadMainCharacterModel() {
