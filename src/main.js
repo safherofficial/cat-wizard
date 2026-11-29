@@ -94,6 +94,7 @@ class FrogWizardGame {
     this.gestureCanvasRatio = 1;
     this.glyphClearTimer = null;
     this.aimPreviewDirty = false;
+    this.aimPreviewLastUpdate = 0;
     this.aimPreviewLine = null;
     this.aimPreviewMarker = null;
     this.cameraPointer = null;
@@ -1403,7 +1404,15 @@ class FrogWizardGame {
     }
     this.updateCamera(frameDelta);
     this.renderGlyphStroke();
-    if (this.gesturePointer !== null && this.aimPreviewDirty) this.updateFireballAimPreview();
+    const previewNow = performance.now();
+    if (
+      this.gesturePointer !== null &&
+      this.aimPreviewDirty &&
+      previewNow - this.aimPreviewLastUpdate >= 33
+    ) {
+      this.aimPreviewLastUpdate = previewNow;
+      this.updateFireballAimPreview();
+    }
     this.worldHudElapsed+=frameDelta;
     if(this.worldHudElapsed>=.2){this.worldHudElapsed=0;this.updateWorldReadout();}
     this.renderer.render(this.scene,this.camera);
