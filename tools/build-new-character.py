@@ -685,6 +685,52 @@ def glb_json(path):
     return json.loads(data[20:20 + chunk_length].decode("utf-8").rstrip(" \t\r\n\0"))
 
 
+def audit_mesh_objects(meshes):
+    records = []
+    for obj in meshes:
+        depsgraph = bpy.context.evaluated_depsgraph_get()
+        evaluated = obj.evaluated_get(depsgraph)
+        world_corners = [evaluated.matrix_world @ Vector(corner) for corner in evaluated.bound_box]
+        minimum = [min(point[axis] for point in world_corners) for axis in range(3)]
+        maximum = [max(point[axis] for point in world_corners) for axis in range(3)]
+
+        group_counts = {group.index: {"name": group.name, "vertices": 0, "weight_sum": 0.0, "max_weight": 0.0}
+                        for group in obj.vertex_groups}
+        for vertex in obj.data.vertices:
+            for assignment in vertex.groups:
+                entry = group_counts.get(assignment.group)
+                if entry is None or assignment.weight <= 1e-5:
+                    continue
+                entry["vertices"] += 1
+                entry["weight_sum"] += assignment.weight
+                entry["max_weight"] = max(entry["max_weight"], assignment.weight)
+
+        groups = []
+        for entry in group_counts.values():
+            if entry["vertices"] == 0:
+                continue
+            groups.append({
+                "name": entry["name"],
+                "vertices": entry["vertices"],
+                "weight_sum": round(entry["weight_sum"], 4),
+                "max_weight": round(entry["max_weight"], 4),
+            })
+
+        records.append({
+            "name": obj.name,
+            "vertices": len(obj.data.vertices),
+            "polygons": len(obj.data.polygons),
+            "materials": [slot.material.name if slot.material else None for slot in obj.material_slots],
+            "parent": obj.parent.name if obj.parent else None,
+            "parent_type": obj.parent_type,
+            "parent_bone": obj.parent_bone or None,
+            "world_bounds_min": [round(value, 5) for value in minimum],
+            "world_bounds_max": [round(value, 5) for value in maximum],
+            "vertex_groups": groups,
+        })
+    return records
+
+
 def main():
     args = arguments()
     fbx_path = os.path.abspath(args.fbx)
@@ -834,6 +880,7 @@ def main():
             "armature_count": len(armatures),
             "bone_count": len(armature.data.bones),
             "bone_names": sorted(bone.name for bone in armature.data.bones),
+            "mesh_audit": audit_mesh_objects(meshes),
             "textured_materials": textured_materials,
             "texture": os.path.basename(texture_path),
         },
