@@ -68,9 +68,9 @@ class FrogWizardGame {
     this.cameraSensitivity = .0042;
     this.cameraPitchLimits = { min: THREE.MathUtils.degToRad(14), max: THREE.MathUtils.degToRad(66) };
     this.camera.lookAt(this.cameraLook);
-    this.renderer = new THREE.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});
+    this.renderer = new THREE.WebGLRenderer({canvas,antialias:false,powerPreference:'high-performance'});
     // Render slightly below native pixel density to keep the large meadow smooth on desktop GPUs.
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1,1) * .9);
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1,1) * .85);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = .92;
@@ -180,7 +180,19 @@ class FrogWizardGame {
     this.modelLoadInFlight = false;
     this.loadingCompletionPending = false;
 
-    this.loadMainCharacterModel();
+    if (this.firstPersonMode) {
+      // The third-person rig is deliberately not loaded in POV; this avoids
+      // downloading and animating a character that is never rendered.
+      this.modelLoadState = 'ready';
+      this.loadingCompletionPending = true;
+      const title = document.getElementById('loading-title');
+      const caption = document.getElementById('loading-caption');
+      if (title) title.textContent = 'Spellbook and staff ready';
+      if (caption) caption.textContent = 'Preparing the enchanted meadow';
+      this.setLoadingProgress(100);
+    } else {
+      this.loadMainCharacterModel();
+    }
   }
 
   buildFirstPersonGear() {
@@ -753,8 +765,8 @@ class FrogWizardGame {
       direction: direction.clone(),
       speed: launch.speed,
       gravity: FIREBALL_TRAJECTORY.gravity,
-      maxDuration: FIREBALL_TRAJECTORY.maxDuration,
-      duration: FIREBALL_TRAJECTORY.maxDuration,
+      maxDuration: launch.flightTime,
+      duration: launch.flightTime,
       trail,
       age: 0
     });
@@ -1098,8 +1110,9 @@ class FrogWizardGame {
       effect.age += dt;
       const progress = clamp(effect.age / effect.duration, 0, 1);
       if (effect.kind === 'fire') {
+        const sampleAge = Math.min(effect.age, effect.maxDuration);
         const previous = effect.object.position.clone();
-        const values = ballisticPositionAt(effect.origin, effect.direction, effect.speed, effect.gravity, effect.age);
+        const values = ballisticPositionAt(effect.origin, effect.direction, effect.speed, effect.gravity, sampleAge);
         const next = new THREE.Vector3(values.x, values.y, values.z);
         const collision = this.findFireballImpact(previous, next);
         const groundHeight = this.worldStreamer.getHeightAt(next.x, next.z) + FIREBALL_TRAJECTORY.groundClearance;
@@ -1114,13 +1127,13 @@ class FrogWizardGame {
         effect.object.position.copy(visualPosition);
         const tangent = new THREE.Vector3(
           effect.direction.x * effect.speed,
-          effect.direction.y * effect.speed - effect.gravity * effect.age,
+          effect.direction.y * effect.speed - effect.gravity * sampleAge,
           effect.direction.z * effect.speed
         );
         if (tangent.lengthSq() > 1e-8) {
           effect.object.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1), tangent.normalize());
         }
-        updateFireballVisual(THREE, effect.object, effect.age);
+        updateFireballVisual(THREE, effect.object, sampleAge);
         effect.trail?.setPosition(visualPosition);
         if (impactPoint) {
           effect.trail?.finish();
@@ -1187,7 +1200,9 @@ class FrogWizardGame {
     this.worldHudElapsed+=frameDelta;
     if(this.worldHudElapsed>=.2){this.worldHudElapsed=0;this.updateWorldReadout();}
     this.renderer.render(this.scene,this.camera);
-    if (this.loadingCompletionPending && this.frogModel && this.frogRoot?.parent === this.player) {
+    if (this.loadingCompletionPending && (
+      this.firstPersonMode || (this.frogModel && this.frogRoot?.parent === this.player)
+    )) {
       this.loadingCompletionPending = false;
       this.modelLoadState = 'ready';
       document.getElementById('loading-screen')?.classList.add('loaded');
