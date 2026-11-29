@@ -16,6 +16,17 @@
   <div class="game-frame" id="game-shell">
     <canvas id="game-canvas" aria-label="Frog Wizard game canvas"></canvas>
     <canvas id="glyph-canvas" class="glyph-canvas" aria-hidden="true"></canvas>
+    <div class="fireball-glyph" id="fireball-glyph" aria-hidden="true">
+      <svg viewBox="0 0 120 120" role="presentation">
+        <circle class="sigil-ring" cx="60" cy="60" r="46"></circle>
+        <circle class="sigil-inner-ring" cx="60" cy="60" r="36"></circle>
+        <path class="sigil-marks" d="M60 4v13 M60 103v13 M4 60h13 M103 60h13 M20 20l9 9 M91 91l9 9 M100 20l-9 9 M29 91l-9 9"></path>
+        <path class="sigil-flame" d="M61 23C58 35 45 42 43 57c-2 14 5 27 17 35 13-9 20-21 17-34-2-9-8-15-10-25-3 5-6 10-7 16-4-7-3-17 1-26Z"></path>
+        <path class="sigil-core" d="M61 53c-2 7-9 11-8 20 1 6 4 10 8 13 6-5 9-10 8-16-1-5-4-8-5-13-2 3-3 5-3 8-2-4-1-8 0-12Z"></path>
+        <path class="sigil-base" d="M39 89c8 5 14 7 21 7s14-2 21-7M47 101l13 7 13-7"></path>
+      </svg>
+      <span class="glyph-embers"><i></i><i></i><i></i><i></i></span>
+    </div>
     <div class="game-topline"><div><span class="eyebrow">THE LAST DEFENSE</span><strong>THE VALLEY OF SIEGE</strong></div><span class="world-label" id="world-label">MOUNTAIN OVERLOOK · 3 FIREBALLS · 1:1 SCALE</span></div>
     <div class="hud-left">
       <div class="hud-card"><span class="hud-label">ENEMY TROOPS</span><strong id="enemy-count">32 / 32</strong></div>
