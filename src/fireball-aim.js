@@ -26,19 +26,32 @@ export function glyphScreenCenter(points, sampleCount = 72) {
       current.x - previous.x, current.y - previous.y
     );
   }
-  const totalLength = cumulative.at(-1);
-  if (!Number.isFinite(totalLength) || totalLength < 12) return null;
+  const openLength = cumulative.at(-1);
+  if (!Number.isFinite(openLength) || openLength < 12) return null;
+  const first = clean[0], last = clean.at(-1);
+  const closingLength = Math.hypot(first.x - last.x, first.y - last.y);
+  const isClosed = closingLength <= Math.max(14, openLength * 0.13);
+  const totalLength = openLength + (isClosed ? closingLength : 0);
 
   let segment = 1, sumX = 0, sumY = 0;
   for (let index = 0; index < sampleCount; index++) {
     const distance = totalLength * index / sampleCount;
-    while (segment < cumulative.length - 1 && cumulative[segment] < distance) segment++;
-    const startDistance = cumulative[segment - 1];
-    const segmentLength = cumulative[segment] - startDistance;
-    const t = segmentLength <= 1e-8 ? 0 : (distance - startDistance) / segmentLength;
-    const a = clean[segment - 1], b = clean[segment];
-    sumX += a.x + (b.x - a.x) * t;
-    sumY += a.y + (b.y - a.y) * t;
+    let x, y;
+    if (isClosed && distance > openLength) {
+      const t = closingLength <= 1e-8 ? 0 : (distance - openLength) / closingLength;
+      x = last.x + (first.x - last.x) * t;
+      y = last.y + (first.y - last.y) * t;
+    } else {
+      while (segment < cumulative.length - 1 && cumulative[segment] < distance) segment++;
+      const startDistance = cumulative[segment - 1];
+      const segmentLength = cumulative[segment] - startDistance;
+      const t = segmentLength <= 1e-8 ? 0 : (distance - startDistance) / segmentLength;
+      const a = clean[segment - 1], b = clean[segment];
+      x = a.x + (b.x - a.x) * t;
+      y = a.y + (b.y - a.y) * t;
+    }
+    sumX += x;
+    sumY += y;
   }
   return { x: sumX / sampleCount, y: sumY / sampleCount };
 }
