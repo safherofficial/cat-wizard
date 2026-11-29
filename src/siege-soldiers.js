@@ -1,3 +1,5 @@
+import { clone as cloneSkinnedHierarchy } from 'three/addons/utils/SkeletonUtils.js';
+
 export const SOLDIER_MODEL_HEIGHT = 1.84;
 
 export const FACTION_ARMOR_ACCENTS = Object.freeze({
@@ -43,8 +45,12 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * factionArmorTint, fa
   return material;
 }
 
+function canonicalSiegeBoneName(name) {
+  return name.replace(/^(clavicle|upper_arm|forearm|hand|thigh|shin|foot)([LR])$/, '$1.$2');
+}
+
 function createFactionTemplate(THREE, source, faction) {
-  const model = source.clone(true);
+  const model = cloneSkinnedHierarchy(source);
   model.updateMatrixWorld(true);
 
   const bounds = new THREE.Box3().setFromObject(model);
@@ -65,7 +71,9 @@ function createFactionTemplate(THREE, source, faction) {
     meshCount += 1;
     node.castShadow = true;
     node.receiveShadow = true;
-    node.frustumCulled = true;
+    // Bone motion can extend beyond bind-pose bounds; stale frustum bounds
+    // would make flailing limbs pop in and out while the camera moves.
+    node.frustumCulled = !node.isSkinnedMesh;
     const sourceMaterials = Array.isArray(node.material) ? node.material : [node.material];
     const materials = sourceMaterials.map(sourceMaterial =>
       applyFactionArmorAccent(THREE, sourceMaterial.clone(), faction)
@@ -127,7 +135,7 @@ export function replaceSiegeTroopsWithSoldierModel(THREE, source, attackers, def
     shadow.scale.set(1.28, 0.82, 1);
     unit.group.add(shadow);
 
-    const model = templates[faction].clone(true);
+    const model = cloneSkinnedHierarchy(templates[faction]);
     model.name = faction === 'attacker' ? 'BlueFactionSoldierModel' : 'RedFactionSoldierModel';
     const visual = new THREE.Group();
     visual.name = faction === 'attacker' ? 'BlueFactionSoldier' : 'RedFactionSoldier';
@@ -143,6 +151,12 @@ export function replaceSiegeTroopsWithSoldierModel(THREE, source, attackers, def
       z: modelSize.z * 0.5
     };
     unit.group.add(visual);
+    const siegeBones = {};
+    model.traverse(node => {
+      if (node.isBone && node.name) siegeBones[canonicalSiegeBoneName(node.name)] = node;
+    });
+    visual.userData.siegeBones = siegeBones;
+    visual.userData.siegeBoneCount = Object.keys(siegeBones).length;
     unit.visual = visual;
     unit.modelFaction = faction;
   }

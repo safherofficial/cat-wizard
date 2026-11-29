@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import * as THREE from 'three';
 import {
   createSiegeRagdoll,
   stepSiegeRagdoll,
@@ -130,4 +131,38 @@ test('invalid ragdoll inputs are rejected rather than corrupting unit transforms
   const ragdoll = createSiegeRagdoll(unit, { x: 0, y: 0, z: 0 }, 3);
   assert.equal(stepSiegeRagdoll(unit, ragdoll, 0, () => 0), false);
   assert.equal(stepSiegeRagdoll(unit, ragdoll, 0.1, null), false);
+});
+
+
+test('a rigged casualty drives independent torso, head and limb joints during flight and impact', () => {
+  const unit = makeUnit(1, 0);
+  const visual = new THREE.Group();
+  visual.position.y = HALF_EXTENTS.y;
+  visual.userData.siegeHalfExtents = { ...HALF_EXTENTS };
+  unit.visual = visual;
+  const bones = {};
+  const names = ['pelvis', 'spine', 'chest', 'neck', 'head', 'upper_arm.L', 'forearm.L', 'hand.L', 'thigh.R', 'shin.R', 'foot.R'];
+  let parent = null;
+  for (const name of names) {
+    const bone = new THREE.Bone();
+    bone.name = name;
+    if (parent) parent.add(bone);
+    else visual.add(bone);
+    bones[name] = bone;
+    parent = bone;
+  }
+  unit.visual.userData.siegeBones = bones;
+  const ragdoll = createSiegeRagdoll(unit, { x: 0, y: 0.8, z: 0 }, 3.8);
+  assert.equal(ragdoll.jointStates.length, names.length, 'all supported body joints receive physics state');
+  const startingArm = bones['upper_arm.L'].quaternion.clone();
+  const startingHead = bones.head.quaternion.clone();
+  const terrainHeightAt = (x, z) => 0.5;
+  for (let frame = 0; frame < 24; frame++) {
+    stepSiegeRagdoll(unit, ragdoll, 1 / 60, terrainHeightAt);
+  }
+  assert.ok(bones['upper_arm.L'].quaternion.angleTo(startingArm) > 0.02,
+    'the arm flops independently instead of remaining welded to the torso');
+  assert.ok(bones.head.quaternion.angleTo(startingHead) > 0.005,
+    'the head follows its own damped neck joint');
+  assert.ok(ragdoll.jointStates.every(state => state.angularVelocity.every(Number.isFinite)));
 });
