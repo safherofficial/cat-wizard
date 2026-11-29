@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { SpellVFX } from './spell-vfx.js';
 import { clone as cloneSkinnedModel } from 'three/addons/utils/SkeletonUtils.js';
 import { buildLighting as buildArtLighting, animateWorld } from './world-art.js';
-import { buildSiegeArena, siegeTerrainHeightAt, SIEGE_CAMERA_PITCH } from './siege-arena.js';
+import { buildSiegeArena, siegeTerrainHeightAt, SIEGE_CAMERA_PITCH, SIEGE_PLAYER_START } from './siege-arena.js';
 import { SIEGE_RULES, applySiegeBlast, countLiving, evaluateSiege, remainingDefenseValue } from './siege-rules.js';
 import { recognizeGesture } from './gesture.js';
 import { FIREBALL_TRAJECTORY, ballisticPositionAt, findNearestSphereHit } from './fireball-trajectory.js';
@@ -13,12 +13,14 @@ import { createFireballImpactVisuals, updateFireballImpactVisual } from './fireb
 import { FIREBALL_BURN, advanceFireBurnState, createFireBurnState, findFireSpreadTarget, isFireballCombustible } from './fireball-mechanics.js';
 import { cameraRelativeMovement } from './camera-controls.js';
 import { disableSkinnedMeshFrustumCulling, forceOpaqueCharacterMaterials } from './character-rendering.js';
+import { replaceSiegeTroopsWithSoldierModel } from './siege-soldiers.js';
 import { WorldStreamer, WORLD_RADIUS_METERS } from './world-stream.js';
 import { buildDestructibleCastle } from './castle.js';
 import './style.css';
 
 const W = 26, D = 15, clamp = (v,a,b) => Math.max(a,Math.min(b,v));
 const MAIN_CHARACTER_MODEL_URL = `${import.meta.env.BASE_URL}assets/new-character.glb`;
+const SIEGE_SOLDIER_MODEL_URL = `${import.meta.env.BASE_URL}assets/soldier.glb`;
 const rand = (a,b) => a + Math.random() * (b-a);
 const dist = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
 
@@ -57,7 +59,7 @@ class FrogWizardGame {
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#83d1ed');
     this.scene.fog = new THREE.Fog('#b9e2e8',420,980);
-    this.camera = new THREE.PerspectiveCamera(48,1,.08,840);
+    this.camera = new THREE.PerspectiveCamera(52,1,.08,840);
     this.camera.rotation.order = 'YXZ';
     this.scene.add(this.camera);
     this.cameraLook = new THREE.Vector3(0,0,-2);
@@ -117,6 +119,7 @@ class FrogWizardGame {
     this.restore = null;
     this.buildLighting();
     this.buildArena();
+    this.loadSiegeSoldierModel();
     this.castle = buildDestructibleCastle(this);
     this.worldStreamer = new WorldStreamer(this.scene);
     const streamedHeightAt = this.worldStreamer.getHeightAt.bind(this.worldStreamer);
@@ -177,10 +180,37 @@ class FrogWizardGame {
     this.props.push(propState);this.obstacles.push(propState);
   }
 
+  loadSiegeSoldierModel() {
+    if (!this.siege?.attackers?.length || !this.siege?.defenders?.length) return;
+    this.siegeSoldierModelState = 'loading';
+
+    new GLTFLoader().load(
+      SIEGE_SOLDIER_MODEL_URL,
+      gltf => {
+        try {
+          const source = gltf.scene || gltf.scenes?.[0];
+          if (!source) throw new Error('The soldier GLB has no usable scene.');
+          this.siegeSoldierModelCount = replaceSiegeTroopsWithSoldierModel(
+            THREE, source, this.siege.attackers, this.siege.defenders
+          ).total;
+          this.siegeSoldierModelState = 'ready';
+        } catch (error) {
+          this.siegeSoldierModelState = 'failed';
+          console.error('The siege soldier model could not be applied.', error);
+        }
+      },
+      undefined,
+      error => {
+        this.siegeSoldierModelState = 'failed';
+        console.warn('The siege soldier model could not be loaded; keeping fallback troops.', error);
+      }
+    );
+  }
+
   buildPlayer() {
     this.player = new THREE.Group();
     this.player.name = 'MainCharacterPlayer';
-    this.player.position.set(0, 0, 18);
+    this.player.position.set(SIEGE_PLAYER_START.x, 0, SIEGE_PLAYER_START.z);
     this.scene.add(this.player);
     // The protagonist remains the gameplay/collision anchor but is not rendered in POV.
     this.player.visible = false;
@@ -1574,7 +1604,19 @@ class FrogWizardGame {
   }
 
   updateSiege(dt) {
-    if (!this.siege?.outcome) return;
+    if (!this.siege) return;
+    const moving = Boolean(this.siege.outcome);
+    for (const unit of [...this.siege.attackers, ...this.siege.defenders]) {
+      if (!unit.alive || !unit.visual) continue;
+      const phase = unit.animationPhase || 0;
+      const frequency = moving ? 8.5 : 2.4;
+      const amount = moving ? 0.032 : 0.012;
+      const motion = this.worldTime * frequency + phase;
+      unit.visual.position.y = Math.sin(motion) * amount;
+      unit.visual.rotation.z = Math.sin(motion * 0.5) * (moving ? 0.018 : 0.006);
+    }
+
+    if (!this.siege.outcome) return;
     const targetZ = this.siege.outcome.victory ? this.siege.assaultTargetZ : this.siege.retreatTargetZ;
     for (const unit of this.siege.attackers) {
       if (!unit.alive) continue;
@@ -1680,7 +1722,11 @@ function boot(){
         attackersAlive: countLiving(game.siege.attackers),
         defendersAlive: countLiving(game.siege.defenders),
         defenseValue: remainingDefenseValue(game.siege.defenseAssets),
-        outcome: game.siege.outcome
+        outcome: game.siege.outcome,
+        soldierModelState: game.siegeSoldierModelState || 'not-started',
+        soldierModels: game.siegeSoldierModelCount || 0,
+        blueSoldiers: game.siege.attackers.filter(unit => unit.modelFaction === 'attacker').length,
+        redSoldiers: game.siege.defenders.filter(unit => unit.modelFaction === 'defender').length
       } : null,
       loading: game.modelLoadState,
       world: {
