@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {
   glyphScreenCenter,
   normalizedDeviceCoordinates,
-  directionToTarget
+  directionToTarget,
+  ballisticLaunchToTarget
 } from '../src/fireball-aim.js';
 
 test('glyph centre follows the drawn circle instead of a fixed screen direction', () => {
@@ -41,4 +42,28 @@ test('invalid glyph points and degenerate aim targets are safely rejected', () =
   assert.equal(glyphScreenCenter([{ x: 1, y: 2 }, { x: 1, y: 2 }, { x: 1, y: 2 }]), null);
   assert.equal(normalizedDeviceCoordinates({ x: 0, y: 0 }, { left: 0, top: 0, width: 0, height: 100 }), null);
   assert.equal(directionToTarget({ x: 1, y: 2, z: 3 }, { x: 1, y: 2, z: 3 }), null);
+});
+
+
+test('gravity compensation makes the ballistic path reach the glyph target', () => {
+  const origin = { x: 1.2, y: 1.9, z: 4.5 };
+  const target = { x: -18, y: -0.1, z: -32 };
+  const gravity = 8.5;
+  const launch = ballisticLaunchToTarget(origin, target, 22, gravity, 3.4);
+  assert.ok(launch);
+  const impact = {
+    x: origin.x + launch.direction.x * launch.speed * launch.flightTime,
+    y: origin.y + launch.direction.y * launch.speed * launch.flightTime -
+      .5 * gravity * launch.flightTime ** 2,
+    z: origin.z + launch.direction.z * launch.speed * launch.flightTime
+  };
+  assert.ok(Math.abs(impact.x - target.x) < 1e-9);
+  assert.ok(Math.abs(impact.y - target.y) < 1e-9);
+  assert.ok(Math.abs(impact.z - target.z) < 1e-9);
+});
+
+test('ballistic targeting rejects invalid speeds, gravity and points', () => {
+  assert.equal(ballisticLaunchToTarget(null, { x: 1, y: 2, z: 3 }, 22, 8.5), null);
+  assert.equal(ballisticLaunchToTarget({ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }, 0, 8.5), null);
+  assert.equal(ballisticLaunchToTarget({ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }, 22, -1), null);
 });
