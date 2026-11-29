@@ -214,7 +214,7 @@ class FrogWizardGame {
 
     // Staff held in the lower-right of the view; its crystal is the launch point.
     const staff = new THREE.Group();
-    staff.position.set(.49, -1.02, -1.12);
+    staff.position.set(.52, -1.23, -1.42);
     staff.rotation.z = .19;
     staff.rotation.x = -.035;
     rig.add(staff);
@@ -249,7 +249,7 @@ class FrogWizardGame {
 
     // Open spellbook held in the lower-left, kept below the aiming area.
     const book = new THREE.Group();
-    book.position.set(-.43, -.57, -1.02);
+    book.position.set(-.43, -.40, -1.22);
     book.rotation.set(-.28, .04, .1);
     rig.add(book);
     const cover = new THREE.Mesh(new THREE.BoxGeometry(.78, .54, .055), leather);
