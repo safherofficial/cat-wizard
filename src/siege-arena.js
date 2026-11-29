@@ -477,14 +477,14 @@ export function buildSiegeArena(game) {
   attackers.push(...formation(game, 'attacker', 'archer', 20, 5, -20, -66, 1.55, 1.42, 120));
   attackers.push(...formation(game, 'attacker', 'archer', 20, 5, 20, -66, 1.55, 1.42, 140));
 
-  defenders.push(...formation(game, 'defender', 'infantry', 40, 10, -33, -77, 1.5, 1.35, null, 0));
-  defenders.push(...formation(game, 'defender', 'infantry', 40, 10, -11, -77, 1.5, 1.35, null, 40));
-  defenders.push(...formation(game, 'defender', 'infantry', 40, 10, 11, -77, 1.5, 1.35, null, 80));
-  defenders.push(...formation(game, 'defender', 'infantry', 40, 10, 33, -77, 1.5, 1.35, null, 120));
-  defenders.push(...formation(game, 'defender', 'spearman', 40, 10, -23, -87, 1.5, 1.38, null, 160));
-  defenders.push(...formation(game, 'defender', 'spearman', 40, 10, 23, -87, 1.5, 1.38, null, 200));
-  defenders.push(...formation(game, 'defender', 'archer', 40, 10, -23, -96, 1.55, 1.42, null, 240));
-  defenders.push(...formation(game, 'defender', 'archer', 40, 10, 23, -96, 1.55, 1.42, null, 280));
+  defenders.push(...formation(game, 'defender', 'infantry', 40, 10, -33, -77, 1.5, 1.35, 0));
+  defenders.push(...formation(game, 'defender', 'infantry', 40, 10, -11, -77, 1.5, 1.35, 40));
+  defenders.push(...formation(game, 'defender', 'infantry', 40, 10, 11, -77, 1.5, 1.35, 80));
+  defenders.push(...formation(game, 'defender', 'infantry', 40, 10, 33, -77, 1.5, 1.35, 120));
+  defenders.push(...formation(game, 'defender', 'spearman', 40, 10, -23, -87, 1.5, 1.38, 160));
+  defenders.push(...formation(game, 'defender', 'spearman', 40, 10, 23, -87, 1.5, 1.38, 200));
+  defenders.push(...formation(game, 'defender', 'archer', 40, 10, -23, -96, 1.55, 1.42, 240));
+  defenders.push(...formation(game, 'defender', 'archer', 40, 10, 23, -96, 1.55, 1.42, 280));
 
   const defenseAssets = [
     buildArcherTower(game, -49, -77.5, 'left'),
@@ -496,6 +496,7 @@ export function buildSiegeArena(game) {
   game.siege = {
     attackers,
     defenders,
+    units: [...attackers, ...defenders],
     defenseAssets,
     phase: 'observation',
     outcome: null,
