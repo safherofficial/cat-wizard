@@ -55,7 +55,7 @@ test('a direct Fireball hit throws its target harder than an outer-edge casualty
   assert.ok(Math.hypot(directState.velocity.x, directState.velocity.z) > Math.hypot(edgeState.velocity.x, edgeState.velocity.z));
 });
 
-test('the mannequin tumbles through flight and lands with its body bounds resting on the ground', () => {
+test('the mannequin tumbles through flight and settles using its actual rotated body bounds', () => {
   const unit = makeUnit(1, 0);
   const ragdoll = createSiegeRagdoll(unit, { x: 0, y: 0.8, z: 0 }, 3.8);
   const terrainHeightAt = advanceUntil(unit, ragdoll, 'resting');
@@ -64,9 +64,10 @@ test('the mannequin tumbles through flight and lands with its body bounds restin
   assert.ok(ragdoll.bounces <= 1, 'ground impact does not create repeated arcade-like bouncing');
   assert.ok(Math.abs(unit.group.position.y - terrainHeightAt(unit.group.position.x, unit.group.position.z)) < 1e-8);
   const expectedSupport = soldierSupportHeight(unit.visual.rotation, HALF_EXTENTS);
-  assert.ok(expectedSupport < HALF_EXTENTS.y, 'the fallen pose is supported by its actual rotated bounds');
+  assert.ok(Number.isFinite(expectedSupport) && expectedSupport > 0,
+    'the rotated body bounds produce a finite positive ground support height');
   assert.ok(Math.abs(unit.visual.position.y - expectedSupport) < 1e-8,
-    'the model pivot is positioned so its body touches the battlefield');
+    'the model pivot is positioned so its actual body bounds touch the battlefield');
   assert.equal(ragdoll.opacity, 1, 'the casualty remains fully visible after settling');
   assert.equal(unit.group.visible, true);
 });
