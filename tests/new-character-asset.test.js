@@ -124,13 +124,13 @@ test('Idle has a clearly relaxed shoulder/upper-arm pose on both sides', () => {
     );
   }
 
-  const staffIndex = nodes.findIndex(node => /^staff(?:\\.|$)/i.test(node.name || ''));
+  const staffIndex = nodes.findIndex(node => /^staff(?:\.|$)/i.test(node.name || ''));
   const parentMap = new Map();
   nodes.forEach((node, parentIndex) => {
     for (const childIndex of node.children || []) parentMap.set(childIndex, parentIndex);
   });
   const staffParentName = nodes[parentMap.get(staffIndex)]?.name || '';
-  const staffSide = staffParentName.match(/^hand\\.([LR])$/i)?.[1];
+  const staffSide = staffParentName.match(/^hand\.([LR])$/i)?.[1];
   assert.ok(staffSide, 'Staff must be attached directly to a hand joint');
 
   const forearmName = 'forearm.' + staffSide;
