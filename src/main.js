@@ -3,8 +3,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { SpellVFX } from './spell-vfx.js';
 import { clone as cloneSkinnedModel } from 'three/addons/utils/SkeletonUtils.js';
 import { buildLighting as buildArtLighting, buildArena as buildArtArena, animateWorld } from './world-art.js';
-import { SPELLS } from './gesture.js';
-import { SPELL_ORDER, chargeProgressAt, chargePowerAt, nextSpell } from './spell-casting.js';
+import { recognizeGesture } from './gesture.js';
+import { FIREBALL_TRAJECTORY, ballisticPositionAt, createFireballDirection, findNearestSphereHit, launchElevationFromCameraPitch } from './fireball-trajectory.js';
 import { createFireballVisual, updateFireballVisual } from './fireball-visual.js';
 import { FIREBALL_BURN, advanceFireBurnState, createFireBurnState, findFireSpreadTarget, isFireballCombustible } from './fireball-mechanics.js';
 import { cameraRelativeMovement } from './camera-controls.js';
@@ -46,24 +46,6 @@ function createGlowTexture(){
   return texture;
 }
 
-function createSpellTrailTexture(){
-  const canvas=document.createElement('canvas');
-  canvas.width=canvas.height=128;
-  const context=canvas.getContext('2d');
-  const gradient=context.createRadialGradient(64,64,0,64,64,64);
-  gradient.addColorStop(0,'rgba(255,255,255,1)');
-  gradient.addColorStop(.16,'rgba(213,250,255,.95)');
-  gradient.addColorStop(.38,'rgba(91,211,255,.48)');
-  gradient.addColorStop(1,'rgba(51,170,255,0)');
-  context.fillStyle=gradient;
-  context.fillRect(0,0,128,128);
-  const texture=new THREE.CanvasTexture(canvas);
-  texture.colorSpace=THREE.SRGBColorSpace;
-  texture.minFilter=THREE.LinearFilter;
-  texture.magFilter=THREE.LinearFilter;
-  return texture;
-}
-
 class FrogWizardGame {
   constructor(canvas) {
     this.canvas = canvas;
@@ -82,8 +64,6 @@ class FrogWizardGame {
     this.cameraSensitivity = .0042;
     this.cameraPitchLimits = { min: THREE.MathUtils.degToRad(14), max: THREE.MathUtils.degToRad(66) };
     this.camera.lookAt(this.cameraLook);
-    this.raycaster = new THREE.Raycaster();
-    this.groundPlane = new THREE.Plane(new THREE.Vector3(0,1,0),-.05);
     this.renderer = new THREE.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});
     this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1,1.25));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -92,8 +72,9 @@ class FrogWizardGame {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.glowTexture=createGlowTexture();
-    this.spellTrailTexture=createSpellTrailTexture();
     this.spellVFX = new SpellVFX(THREE, this.scene);
+    this.gestureCanvas = document.getElementById('glyph-canvas');
+    this.gestureContext = this.gestureCanvas?.getContext('2d') || null;
 
     this.clock = new THREE.Timer();
     this.clock.connect(document);
@@ -102,14 +83,9 @@ class FrogWizardGame {
     this.obstacles = [];
     this.effects = [];
     this.debris = [];
-    this.selectedSpell = 'Fireball';
-    this.chargePointer = null;
-    this.chargePointerType = null;
-    this.chargeScreenPoint = null;
-    this.chargeLastPointer = null;
-    this.chargeStartedAt = 0;
-    this.chargePower = chargePowerAt(0);
-    this.chargeVisual = null;
+    this.gesturePointer = null;
+    this.gesturePointerType = null;
+    this.gesturePoints = [];
     this.cameraPointer = null;
     this.cameraLastPointer = null;
     this.movePointer = null;
@@ -125,9 +101,7 @@ class FrogWizardGame {
     this.buildLighting();
     this.buildArena();
     this.worldStreamer = new WorldStreamer(this.scene);
-    this.buildAimPreview();
     this.buildPlayer();
-    this.buildChargeVisual();
     this.worldStreamer.update(this.player.position.x,this.player.position.z);
     this.player.position.y=this.worldStreamer.getHeightAt(this.player.position.x,this.player.position.z)+.09;
     this.worldHudElapsed=0;
@@ -143,88 +117,6 @@ class FrogWizardGame {
 
   buildArena() { buildArtArena(this); }
 
-  buildAimPreview() {
-    this.aimPreview = new THREE.Group();
-    this.aimPreview.name = 'SpellAimPreview';
-
-    const outer = new THREE.Mesh(
-      new THREE.TorusGeometry(.68, .035, 8, 48),
-      new THREE.MeshBasicMaterial({
-        color: '#bdf4ff',
-        transparent: true,
-        opacity: .9,
-        depthWrite: false,
-        toneMapped: false
-      })
-    );
-    outer.rotation.x = Math.PI / 2;
-
-    const inner = new THREE.Mesh(
-      new THREE.TorusGeometry(.31, .022, 6, 40),
-      new THREE.MeshBasicMaterial({
-        color: '#78dcff',
-        transparent: true,
-        opacity: .95,
-        depthWrite: false,
-        toneMapped: false
-      })
-    );
-    inner.rotation.x = Math.PI / 2;
-
-    const center = new THREE.Mesh(
-      new THREE.SphereGeometry(.065, 12, 8),
-      new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false })
-    );
-    center.position.y = .075;
-
-    const groundGlow = new THREE.Mesh(
-      new THREE.CircleGeometry(.82, 40),
-      new THREE.MeshBasicMaterial({
-        color: '#72dfff',
-        transparent: true,
-        opacity: .1,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-        toneMapped: false
-      })
-    );
-    groundGlow.rotation.x = -Math.PI / 2;
-    groundGlow.position.y = .012;
-
-    this.aimPreview.add(groundGlow, outer, inner, center);
-    this.aimPreview.visible = false;
-    this.scene.add(this.aimPreview);
-  }
-
-  updateAimPreview(target, progress = 0) {
-    if (!this.aimPreview || !target) return;
-    const color = SPELLS[this.selectedSpell].color;
-    this.aimPreview.children.forEach(child => {
-      if (child.material?.color) child.material.color.set(color);
-    });
-    const pulse = 1 + Math.sin(this.worldTime * 5.5) * .035;
-    this.aimPreview.position.set(target.x, target.y + .025, target.z);
-    this.aimPreview.scale.setScalar((.72 + progress * .52) * pulse);
-    this.aimPreview.visible = true;
-  }
-
-  buildChargeVisual() {
-    const material = new THREE.SpriteMaterial({
-      map: this.spellTrailTexture,
-      color: SPELLS[this.selectedSpell].color,
-      transparent: true,
-      opacity: .68,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      toneMapped: false
-    });
-    this.chargeVisual = new THREE.Sprite(material);
-    this.chargeVisual.name = 'SpellChargeAura';
-    this.chargeVisual.position.set(0, 1.28, 0);
-    this.chargeVisual.scale.set(.42, .42, 1);
-    this.chargeVisual.visible = false;
-    this.player.add(this.chargeVisual);
-  }
   addPillar(x,z) {
     const group=new THREE.Group();group.position.set(x,0,z);this.scene.add(group);
     this.obstacles.push({x,z,radius:.74,fixed:true});
@@ -476,13 +368,9 @@ class FrogWizardGame {
     window.addEventListener('keydown', e => {
       const key = e.key.toLowerCase();
       if (['arrowup','arrowdown','arrowleft','arrowright',' '].includes(key)) e.preventDefault();
-      if (/^[1-5]$/.test(key) && !e.repeat) {
+      if (key === 'escape' && this.gesturePointer !== null) {
         e.preventDefault();
-        this.selectSpell(SPELL_ORDER[Number(key) - 1]);
-      }
-      if (key === 'escape' && this.chargePointer !== null) {
-        e.preventDefault();
-        this.cancelSpellCharge('cancelled');
+        this.cancelGlyphDrawing('cancelled');
       }
       this.keys.add(key);
     });
@@ -495,23 +383,12 @@ class FrogWizardGame {
       this.cameraPointer = null;
       this.cameraLastPointer = null;
       this.canvas.classList.remove('camera-orbiting');
-      if (this.chargePointer !== null) this.cancelSpellCharge('blur');
+      if (this.gesturePointer !== null) this.cancelGlyphDrawing('focus lost');
     });
-
-    document.querySelectorAll('[data-spell-select]').forEach(button => {
-      button.addEventListener('click', () => this.selectSpell(button.dataset.spellSelect));
-    });
-    this.updateSpellSelectionUI();
 
     this.canvas.addEventListener('contextmenu', e => e.preventDefault());
-    this.canvas.addEventListener('wheel', e => {
-      e.preventDefault();
-      if (this.chargePointer !== null) return;
-      this.cycleSpell(e.deltaY > 0 ? 1 : -1);
-    }, { passive: false });
-
     this.canvas.addEventListener('pointerdown', e => {
-      // Keep the existing right-button camera orbit control.
+      // Right mouse button remains reserved for camera orbit.
       if (e.pointerType === 'mouse' && e.button === 2) {
         this.cameraPointer = e.pointerId;
         this.cameraLastPointer = { x: e.clientX, y: e.clientY };
@@ -520,11 +397,13 @@ class FrogWizardGame {
         e.preventDefault();
         return;
       }
+      // Desktop glyph drawing is deliberately bound to left-click only.
       if (e.pointerType === 'mouse' && e.button !== 0) return;
 
       const rect = this.canvas.getBoundingClientRect();
       const x = e.clientX - rect.left;
-      if (e.pointerType === 'touch' && x < rect.width * .32 && this.movePointer === null) {
+      // Preserve touch movement on the left; draw the rune on the right.
+      if (e.pointerType === 'touch' && x < rect.width * 0.32 && this.movePointer === null) {
         this.movePointer = e.pointerId;
         this.moveOrigin = { x: e.clientX, y: e.clientY };
         this.touchMove.set(0,0);
@@ -533,8 +412,8 @@ class FrogWizardGame {
         return;
       }
 
-      if (this.chargePointer === null) {
-        this.beginSpellCharge(e);
+      if (this.gesturePointer === null) {
+        this.beginGlyphDrawing(e);
         this.canvas.setPointerCapture(e.pointerId);
         e.preventDefault();
       }
@@ -557,16 +436,15 @@ class FrogWizardGame {
       }
       if (e.pointerId === this.movePointer && this.moveOrigin) {
         const rect = this.canvas.getBoundingClientRect();
-        const radius = Math.max(50, Math.min(rect.width,rect.height) * .13);
+        const radius = Math.max(50, Math.min(rect.width,rect.height) * 0.13);
         this.touchMove.set(
           clamp((e.clientX-this.moveOrigin.x)/radius,-1,1),
           clamp((e.clientY-this.moveOrigin.y)/radius,-1,1)
         );
         return;
       }
-      if (e.pointerId === this.chargePointer) {
-        if (this.chargePointerType === 'mouse') this.updateChargeLook(e);
-        else this.chargeScreenPoint = { x: e.clientX, y: e.clientY };
+      if (e.pointerId === this.gesturePointer) {
+        this.appendGlyphPointerSamples(e);
         e.preventDefault();
       }
     });
@@ -582,14 +460,9 @@ class FrogWizardGame {
         this.moveOrigin = null;
         this.touchMove.set(0,0);
       }
-      if (e.pointerId === this.chargePointer) {
-        if (e.type === 'pointerup') {
-          if (this.chargePointerType === 'mouse') this.updateChargeLook(e);
-          else this.chargeScreenPoint = { x: e.clientX, y: e.clientY };
-          this.finishSpellCharge();
-        } else {
-          this.cancelSpellCharge(e.type);
-        }
+      if (e.pointerId === this.gesturePointer) {
+        if (e.type === 'pointerup') this.completeGlyphDrawing(e);
+        else this.cancelGlyphDrawing(e.type);
       }
     };
     this.canvas.addEventListener('pointerup', release);
@@ -597,295 +470,247 @@ class FrogWizardGame {
     this.canvas.addEventListener('lostpointercapture', release);
   }
 
-  selectSpell(spell) {
-    if (this.chargePointer !== null || !Object.hasOwn(SPELLS, spell)) return false;
-    this.selectedSpell = spell;
-    this.updateSpellSelectionUI();
-    this.status(SPELLS[spell].name + ' selected · hold to gather power');
-    return true;
-  }
-
-  cycleSpell(direction) {
-    return this.selectSpell(nextSpell(this.selectedSpell, direction));
-  }
-
-  updateSpellSelectionUI() {
-    document.querySelectorAll('[data-spell-select]').forEach(button => {
-      const selected = button.dataset.spellSelect === this.selectedSpell;
-      button.classList.toggle('selected', selected);
-      button.setAttribute('aria-pressed', String(selected));
-    });
-    const color = SPELLS[this.selectedSpell]?.color || '#ffffff';
-    if (this.chargeVisual?.material?.color) this.chargeVisual.material.color.set(color);
-    if (this.aimPreview) {
-      this.aimPreview.children.forEach(child => {
-        if (child.material?.color) child.material.color.set(color);
-      });
-    }
-  }
-
-  beginSpellCharge(event) {
-    if (this.chargePointer !== null) return false;
-    this.chargePointer = event.pointerId;
-    this.chargePointerType = event.pointerType || 'mouse';
-    this.chargeScreenPoint = { x: event.clientX, y: event.clientY };
-    this.chargeLastPointer = { x: event.clientX, y: event.clientY };
-    this.chargeStartedAt = performance.now();
-    this.chargePower = chargePowerAt(0);
-    this.timeScale = .15;
+  beginGlyphDrawing(event) {
+    if (this.gesturePointer !== null || !event) return false;
+    this.gesturePointer = event.pointerId;
+    this.gesturePoints = [];
+    this.clearGlyphDrawing();
+    this.appendGlyphPointerSamples(event, true);
+    this.timeScale = 0.15;
     this.restore = null;
-    this.canvas.classList.add('charging-spell');
-    if (this.chargeVisual) this.chargeVisual.visible = true;
-    this.status('Gathering ' + SPELLS[this.selectedSpell].name + ' · release to cast');
-    this.updateSpellCharge();
+    this.canvas.classList.add('drawing-spell');
+    this.status('Draw a closed circle · release to launch Fireball');
     return true;
   }
 
-  updateChargeLook(event) {
-    if (!event || !this.chargeLastPointer || this.chargePointerType !== 'mouse') return false;
-    const deltaX = event.clientX - this.chargeLastPointer.x;
-    const deltaY = event.clientY - this.chargeLastPointer.y;
-    this.cameraYaw -= deltaX * this.cameraSensitivity;
-    this.cameraYaw = Math.atan2(Math.sin(this.cameraYaw), Math.cos(this.cameraYaw));
-    this.cameraPitch = clamp(
-      this.cameraPitch + deltaY * this.cameraSensitivity,
-      this.cameraPitchLimits.min,
-      this.cameraPitchLimits.max
-    );
-    this.chargeLastPointer = { x: event.clientX, y: event.clientY };
-    return true;
-  }
-
-  getChargeAimPoint() {
-    if (this.chargePointerType !== 'mouse') return this.chargeScreenPoint;
+  appendGlyphPointerSamples(event, forceFinal = false) {
+    if (!event || !this.gestureCanvas || !this.gestureContext) return 0;
     const rect = this.canvas.getBoundingClientRect();
-    // The view direction is the mouse aim: the screen-centre ray determines
-    // where a charged spell lands, while mouse movement turns the follow camera.
-    return { x: rect.left + rect.width * .5, y: rect.top + rect.height * .5 };
-  }
-
-  updateSpellCharge() {
-    if (this.chargePointer === null) return null;
-    const elapsed = Math.max(0, performance.now() - this.chargeStartedAt);
-    const progress = chargeProgressAt(elapsed);
-    this.chargePower = chargePowerAt(elapsed);
-    const target = this.screenToWorld(this.getChargeAimPoint());
-    this.updateAimPreview(target, progress);
-    if (this.chargeVisual) {
-      const pulse = 1 + Math.sin(performance.now() * .012) * .075;
-      const scale = (.42 + progress * .72) * pulse;
-      this.chargeVisual.scale.set(scale, scale, 1);
-      this.chargeVisual.material.opacity = .58 + progress * .34;
+    let samples = [];
+    if (typeof event.getCoalescedEvents === 'function') {
+      try { samples = event.getCoalescedEvents() || []; } catch { samples = []; }
     }
-    const hud = document.getElementById('charge-hud');
-    const label = document.getElementById('charge-spell-label');
-    const powerValue = document.getElementById('charge-power-value');
-    const fill = document.getElementById('charge-meter-fill');
-    if (hud) hud.hidden = false;
-    if (label) label.textContent = SPELLS[this.selectedSpell].name.toUpperCase() + ' · GATHERING';
-    if (powerValue) powerValue.textContent = Math.round(this.chargePower * 100) + '% POWER';
-    if (fill) fill.style.width = Math.round(progress * 100) + '%';
-    return { elapsed, progress, power: this.chargePower, target };
+    if (!samples.length) samples = [event];
+    const last = samples.at(-1);
+    if (!last || Math.hypot(last.clientX - event.clientX, last.clientY - event.clientY) > 0.05) {
+      samples.push(event);
+    }
+    let appended = 0;
+    for (let index = 0; index < samples.length; index++) {
+      const sample = samples[index];
+      if (!Number.isFinite(sample.clientX) || !Number.isFinite(sample.clientY)) continue;
+      const point = {
+        x: clamp(sample.clientX - rect.left, 0, rect.width),
+        y: clamp(sample.clientY - rect.top, 0, rect.height)
+      };
+      const previous = this.gesturePoints.at(-1);
+      const minDistance = forceFinal && index === samples.length - 1 ? 0.25 : 1.2;
+      if (previous && Math.hypot(point.x - previous.x, point.y - previous.y) < minDistance) continue;
+      this.gesturePoints.push(point);
+      if (previous) this.drawGlyphSegment(previous, point);
+      appended++;
+    }
+    return appended;
   }
 
-  clearSpellChargeVisual() {
-    this.canvas.classList.remove('charging-spell');
-    if (this.chargeVisual) this.chargeVisual.visible = false;
-    if (this.aimPreview) this.aimPreview.visible = false;
-    const hud = document.getElementById('charge-hud');
-    if (hud) hud.hidden = true;
-    const fill = document.getElementById('charge-meter-fill');
-    if (fill) fill.style.width = '0%';
+  drawGlyphSegment(start, end) {
+    const context = this.gestureContext;
+    if (!context) return;
+    context.save();
+    context.globalCompositeOperation = 'lighter';
+    context.lineCap = 'round';
+    context.lineJoin = 'round';
+    context.beginPath();
+    context.moveTo(start.x, start.y);
+    context.lineTo(end.x, end.y);
+    context.strokeStyle = 'rgba(255, 119, 48, 0.24)';
+    context.lineWidth = 13;
+    context.shadowColor = 'rgba(255, 91, 28, 0.95)';
+    context.shadowBlur = 20;
+    context.stroke();
+    context.beginPath();
+    context.moveTo(start.x, start.y);
+    context.lineTo(end.x, end.y);
+    context.strokeStyle = 'rgba(255, 238, 190, 0.96)';
+    context.lineWidth = 2.8;
+    context.shadowColor = 'rgba(255, 189, 98, 0.95)';
+    context.shadowBlur = 9;
+    context.stroke();
+    context.restore();
   }
 
-  finishSpellCharge() {
-    if (this.chargePointer === null) return false;
-    const elapsed = Math.max(0, performance.now() - this.chargeStartedAt);
-    const power = chargePowerAt(elapsed);
-    const target = this.screenToWorld(this.getChargeAimPoint());
-    const spell = this.selectedSpell;
-    this.chargePointer = null;
-    this.chargePointerType = null;
-    this.chargeScreenPoint = null;
-    this.chargeLastPointer = null;
-    this.chargeStartedAt = 0;
-    this.chargePower = power;
-    this.clearSpellChargeVisual();
-    this.cast(spell, target, power);
-    this.restore = { from: this.timeScale, elapsed: 0, duration: .25 };
-    return true;
+  clearGlyphDrawing() {
+    if (!this.gestureContext || !this.gestureCanvas) return;
+    this.gestureContext.clearRect(0, 0, this.gestureCanvas.width, this.gestureCanvas.height);
   }
 
-  cancelSpellCharge(reason = 'cancelled') {
-    if (this.chargePointer === null) return false;
-    this.chargePointer = null;
-    this.chargePointerType = null;
-    this.chargeScreenPoint = null;
-    this.chargeLastPointer = null;
-    this.chargeStartedAt = 0;
-    this.clearSpellChargeVisual();
+  completeGlyphDrawing(event) {
+    if (this.gesturePointer === null) return false;
+    this.appendGlyphPointerSamples(event, true);
+    const recognition = recognizeGesture(this.gesturePoints);
+    this.gesturePointer = null;
+    this.canvas.classList.remove('drawing-spell');
+    const validFireballGlyph = recognition?.spell === 'Fireball';
+    this.restore = { from: this.timeScale, elapsed: 0, duration: 0.25 };
+    if (validFireballGlyph) this.launchFireball();
+    else this.status('Glyph not recognised · draw and close the Fireball circle');
+    this.gesturePoints = [];
+    window.setTimeout(() => this.clearGlyphDrawing(), 220);
+    return validFireballGlyph;
+  }
+
+  cancelGlyphDrawing(reason = 'cancelled') {
+    if (this.gesturePointer === null) return false;
+    this.gesturePointer = null;
+    this.gesturePoints = [];
+    this.canvas.classList.remove('drawing-spell');
+    this.clearGlyphDrawing();
     this.timeScale = 1;
     this.restore = null;
-    this.status(reason === 'blur'
-      ? 'Spell charge cancelled · focus lost'
-      : 'Spell charge cancelled');
+    this.status(reason === 'focus lost' ? 'Glyph cancelled · focus lost' : 'Glyph cancelled');
     return true;
   }
+
   resize() {
-    const r=this.canvas.parentElement.getBoundingClientRect(),w=Math.max(320,r.width),h=Math.max(260,r.height);
-    this.camera.aspect=w/h;this.camera.updateProjectionMatrix();this.renderer.setSize(w,h,false);
-  }
-
-  screenToWorld(p) {
-    const r = this.canvas.getBoundingClientRect();
-    const ndc = new THREE.Vector2(
-      ((p.x - r.left) / r.width) * 2 - 1,
-      -(((p.y - r.top) / r.height) * 2 - 1)
-    );
-    this.raycaster.setFromCamera(ndc, this.camera);
-
-    // Intersect the camera ray with the terrain's estimated height, then
-    // refine the height a few times. This stays allocation-light and avoids
-    // raycasting every streamed terrain triangle while aiming on slopes.
-    const playerY = this.player?.position.y || 0;
-    let terrainY = playerY - .05;
-    const hit = new THREE.Vector3();
-
-    for (let iteration = 0; iteration < 3; iteration++) {
-      this.groundPlane.constant = -terrainY;
-      if (!this.raycaster.ray.intersectPlane(this.groundPlane, hit)) {
-        return new THREE.Vector3(
-          this.player.position.x,
-          playerY + .12,
-          this.player.position.z
-        );
-      }
-      const sampledHeight = this.worldStreamer.getHeightAt(hit.x, hit.z);
-      if (!Number.isFinite(sampledHeight)) {
-        return new THREE.Vector3(
-          this.player.position.x,
-          playerY + .12,
-          this.player.position.z
-        );
-      }
-      terrainY = sampledHeight;
+    const rect = this.canvas.parentElement.getBoundingClientRect();
+    const width = Math.max(320, rect.width);
+    const height = Math.max(260, rect.height);
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(width, height, false);
+    if (this.gestureCanvas && this.gestureContext) {
+      const ratio = Math.min(window.devicePixelRatio || 1, 2);
+      this.gestureCanvas.width = Math.round(width * ratio);
+      this.gestureCanvas.height = Math.round(height * ratio);
+      this.gestureContext.setTransform(ratio, 0, 0, ratio, 0, 0);
     }
-
-    hit.y = this.worldStreamer.getHeightAt(hit.x, hit.z) + .12;
-    return hit;
   }
 
-  cast(spell, target, power = 1) {
-    const strength = clamp(Number.isFinite(power) ? power : 1, 1 / 3, 1);
-    this.playFrogAnimation('Cast',{once:true,fade:.13});
+  launchFireball() {
+    // Character local +Z is the forward axis, matching the model rotation
+    // calculated from the existing camera-relative movement controls.
+    const yaw = Number.isFinite(this.characterRoot?.rotation.y)
+      ? this.characterRoot.rotation.y
+      : 0;
+    const elevation = launchElevationFromCameraPitch(this.cameraPitch);
+    const values = createFireballDirection(yaw, elevation);
+    const direction = new THREE.Vector3(values.x, values.y, values.z).normalize();
+    const forward = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw)).normalize();
+    const origin = this.player.position.clone();
+    origin.y += FIREBALL_TRAJECTORY.spawnHeight;
+    origin.addScaledVector(forward, FIREBALL_TRAJECTORY.spawnForwardOffset);
+
+    const orb = createFireballVisual(THREE, this.glowTexture);
+    orb.scale.setScalar(0.9);
+    orb.position.copy(origin);
+    orb.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), direction);
+    this.scene.add(orb);
+
+    const trail = this.spellVFX.createFireTrail(origin);
+    this.effects.push({
+      kind: 'fire',
+      object: orb,
+      origin: origin.clone(),
+      direction: direction.clone(),
+      speed: FIREBALL_TRAJECTORY.speed,
+      gravity: FIREBALL_TRAJECTORY.gravity,
+      maxDuration: FIREBALL_TRAJECTORY.maxDuration,
+      duration: FIREBALL_TRAJECTORY.maxDuration,
+      trail,
+      age: 0
+    });
+
+    this.playFrogAnimation('Cast', { once: true, fade: 0.13 });
     this.castCount++;
-    this.lastSpell = SPELLS[spell].name;
-    this.status(this.lastSpell + ' cast · ' + Math.round(strength * 100) + '% power');
+    this.lastSpell = 'Fireball';
+    this.status('Fireball launched · arc ' + Math.round(THREE.MathUtils.radToDeg(elevation)) + '°');
     this.updateHud();
-    if (spell === 'Fireball') {
-      const orb = createFireballVisual(THREE, this.glowTexture);
-      orb.scale.setScalar(.72 + strength * .28);
-      const start = new THREE.Vector3(this.player.position.x,this.player.position.y+.95,this.player.position.z);
-      const end = new THREE.Vector3(target.x,target.y+.55,target.z);
-      const travel = end.clone().sub(start);
-      if (travel.lengthSq() < 1e-6) travel.set(0,0,1);
-      orb.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1),travel.normalize());
-      this.scene.add(orb);
-      const trail = this.spellVFX.createFireTrail(start);
-      this.effects.push({kind:'fire',object:orb,start,target:end,impactTarget:target.clone(),trail,charge:strength,age:0,duration:.46});
-    } else if (spell === 'Thunderbolt') {
-      const a = new THREE.Vector3(this.player.position.x,this.player.position.y+.8,this.player.position.z);
-      const b = new THREE.Vector3(target.x,target.y+.55,target.z);
-      this.addLightning(a,b);
-      this.spellVFX.emit('Thunderbolt', new THREE.Vector3(target.x,target.y+.22,target.z));
-      this.damageLine(a,b,1.1*strength,7*strength);
-    } else if (spell === 'Frost') {
-      this.castFrost(target, strength);
-    } else if (spell === 'Gravity') {
-      const center = new THREE.Vector2(target.x,target.z);
-      const radius = 3.2 + strength * 2.2;
-      const duration = .65 + strength * .5;
-      this.spellVFX.emit('Gravity', new THREE.Vector3(target.x,target.y+.06,target.z));
-      const ring = this.ring(target,'#b995ff');
-      const echo = this.ring(target,'#e4d7ff');
-      echo.position.y = target.y + .16;
-      this.effects.push({kind:'ring',object:echo,age:0,duration,scale:radius});
-      this.effects.push({kind:'gravity',object:ring,center,radius,strength,age:0,duration});
-    } else if (spell === 'Chaos') {
-      this.radial(spell,target,1.4 + strength * 2.4,2.4 * strength,'#ff9ccc',17 * strength,0);
-    }
-  }
-  castFrost(target, strength = 1){
-    const radius = 2.15 + strength * 1.1;
-    const freezeDuration = .45 + strength * .95;
-    this.radial('Frost',target,radius,.25 * strength,'#91dcff',0,freezeDuration);
-    const material=new THREE.MeshStandardMaterial({color:'#c6f4ff',emissive:'#69c8e8',emissiveIntensity:.5,roughness:.2,metalness:.18,transparent:true,opacity:.92});
-    const shardCount = Math.round(4 + strength * 5);
-    for(let i=0;i<shardCount;i++){
-      const a=i*Math.PI*2/shardCount,r=rand(.45,radius*.84),shard=new THREE.Mesh(new THREE.OctahedronGeometry(rand(.14,.25),0),material.clone());
-      const shardX=target.x+Math.cos(a)*r,shardZ=target.z+Math.sin(a)*r;
-      shard.position.set(shardX,this.worldStreamer.getHeightAt(shardX,shardZ)+rand(.65,1.25),shardZ);
-      shard.rotation.set(rand(0,Math.PI),rand(0,Math.PI),rand(0,Math.PI));this.scene.add(shard);
-      this.debris.push({object:shard,v:new THREE.Vector3(Math.cos(a)*rand(.15,.55),rand(1.4,2.8),Math.sin(a)*rand(.15,.55)),age:0,duration:rand(.8,1.35),gravity:1.7});
-    }
+    return true;
   }
 
-  addLightning(start,end){
-    const points=[start.clone()];
-    const count=21;
-    for(let i=1;i<count;i++){
-      const t=i/count,p=start.clone().lerp(end,t);
-      p.x+=rand(-.55,.55);p.z+=rand(-.55,.55);p.y+=Math.sin(t*Math.PI)*rand(.15,.9);points.push(p);
+  findFireballImpact(start, end) {
+    const midX = (start.x + end.x) * 0.5;
+    const midZ = (start.z + end.z) * 0.5;
+    const searchRange = Math.hypot(end.x - start.x, end.z - start.z) * 0.5 + 2.5;
+    const colliders = [];
+
+    for (const prop of this.props) {
+      if (prop.destroyed) continue;
+      colliders.push({
+        center: {
+          x: prop.group.position.x,
+          y: prop.group.position.y + prop.height * 0.5,
+          z: prop.group.position.z
+        },
+        radius: Math.hypot(prop.radius, prop.height * 0.5),
+        target: prop
+      });
     }
-    points.push(end.clone());
-    this.lineEffect(points,'#53cfff',.38,.095,.24);
-    this.lineEffect(points,'#fffdf0',.3,.026,.98);
-    [3,7,11,15,18].forEach((at,index)=>{
-      const origin=points[at];
-      const angle=index*Math.PI*.72+rand(-.2,.2);
-      const branchEnd=origin.clone().add(new THREE.Vector3(
-        Math.cos(angle)*rand(.65,1.25),
-        rand(-.12,.42),
-        Math.sin(angle)*rand(.65,1.25)
-      ));
-      const branchMid=origin.clone().lerp(branchEnd,.48).add(new THREE.Vector3(rand(-.2,.2),.12,rand(-.2,.2)));
-      const branchPoints=[origin,branchMid,branchEnd];
-      this.lineEffect(branchPoints,'#64ddff',.3,.048,.3);
-      this.lineEffect(branchPoints,'#fff6d8',.24,.014,.85);
+    for (const obstacle of this.obstacles) {
+      if (!obstacle.fixed || obstacle.destroyed) continue;
+      colliders.push({
+        center: {
+          x: obstacle.x,
+          y: obstacle.projectileCenterY ?? 1.4,
+          z: obstacle.z
+        },
+        radius: obstacle.projectileRadius ?? Math.max(0.8, obstacle.radius + 0.6),
+        target: obstacle
+      });
+    }
+    for (const obstacle of this.worldStreamer.getNearbyProjectileColliders(midX, midZ, searchRange)) {
+      colliders.push({
+        center: { x: obstacle.x, y: obstacle.centerY, z: obstacle.z },
+        radius: obstacle.radius,
+        target: obstacle
+      });
+    }
+    return findNearestSphereHit(start, end, colliders, FIREBALL_TRAJECTORY.projectileRadius);
+  }
+
+  explodeFireball(point) {
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(0.75, 0.065, 8, 64),
+      new THREE.MeshBasicMaterial({
+        color: '#ff875a',
+        transparent: true,
+        opacity: 0.95,
+        depthWrite: false,
+        toneMapped: false
+      })
+    );
+    ring.rotation.x = Math.PI / 2;
+    ring.position.set(point.x, point.y + 0.1, point.z);
+    this.scene.add(ring);
+    this.effects.push({
+      kind: 'ring',
+      object: ring,
+      age: 0,
+      duration: 0.58,
+      scale: FIREBALL_BURN.blastRadius * 1.28
+    });
+    this.spellVFX.emit('Fireball', new THREE.Vector3(point.x, point.y + 0.12, point.z));
+    this.props.forEach(prop => {
+      if (!prop.destroyed &&
+          dist(prop.group.position, { x: point.x, z: point.z }) <= FIREBALL_BURN.blastRadius) {
+        this.hitProp(prop, point, FIREBALL_BURN.explosionDamage, FIREBALL_BURN.explosionImpulse);
+      }
     });
   }
 
-  ring(p,color) {const m=new THREE.Mesh(new THREE.TorusGeometry(.75,.065,8,64),new THREE.MeshBasicMaterial({color,transparent:true,opacity:.95,depthWrite:false}));m.rotation.x=Math.PI/2;m.position.set(p.x,p.y+.1,p.z);this.scene.add(m);return m;}
-  lineEffect(points,color,duration,radius=.022,opacity=.95){
-    if(!Array.isArray(points)||points.length<2)return null;
-    const curve=new THREE.CatmullRomCurve3(points,false,'centripetal',.35);
-    const geometry=new THREE.TubeGeometry(curve,Math.max(20,(points.length-1)*5),radius,6,false);
-    const material=new THREE.MeshBasicMaterial({
-      color,transparent:true,opacity,blending:THREE.AdditiveBlending,
-      depthWrite:false,toneMapped:false
-    });
-    const object=new THREE.Mesh(geometry,material);
-    object.frustumCulled=false;
-    this.scene.add(object);
-    this.effects.push({kind:'line',object,age:0,duration,baseOpacity:opacity});
-    return object;
+  hitProp(prop, center, damage, impulse) {
+    const direction = new THREE.Vector2(
+      prop.group.position.x - center.x,
+      prop.group.position.z - center.z
+    );
+    if (direction.lengthSq() < 0.001) direction.set(rand(-1,1), rand(-1,1));
+    direction.normalize();
+    prop.velocity.addScaledVector(direction, impulse * 0.16);
+    prop.spin += rand(-1,1) * Math.max(0.3, impulse * 0.05);
+    prop.hp -= damage;
+    if (prop.hp <= 0) this.shatter(prop, direction);
   }
-  radial(spell,target,radius,damage,color,impulse,freeze){
-    const ring=this.ring(target,color);
-    this.effects.push({kind:'ring',object:ring,age:0,duration:.58,scale:radius*1.28});
-    this.spellVFX.emit(spell,new THREE.Vector3(target.x,target.y+.12,target.z));
-    this.props.forEach(p=>{if(!p.destroyed&&dist(p.group.position,{x:target.x,z:target.z})<=radius){this.hitProp(p,spell,target,damage,impulse);if(freeze)this.freezeProp(p,freeze);}});
-  }
-  damageLine(a,b,damage=1.1,impulse=7){
-    const ab=new THREE.Vector2(b.x-a.x,b.z-a.z);
-    const dTo=p=>{const ap=new THREE.Vector2(p.x-a.x,p.z-a.z),t=clamp(ap.dot(ab)/Math.max(ab.lengthSq(),1e-4),0,1);return new THREE.Vector2(p.x,p.z).distanceTo(new THREE.Vector2(a.x,a.z).addScaledVector(ab,t));};
-    this.props.forEach(p=>{if(!p.destroyed&&dTo(p.group.position)<.95)this.hitProp(p,'Thunderbolt',a,damage,impulse);});
-  }
-  hitProp(p,spell,center,damage,impulse){
-    const dir=new THREE.Vector2(p.group.position.x-center.x,p.group.position.z-center.z);if(dir.lengthSq()<.001)dir.set(rand(-1,1),rand(-1,1));dir.normalize();
-    if(spell==='Gravity')dir.multiplyScalar(-1);p.velocity.addScaledVector(dir,impulse*.16);p.spin+=rand(-1,1)*Math.max(.3,impulse*.05);p.hp-=damage;
-    if(spell==='Frost')this.freezeProp(p,1.35);if(p.hp<=0)this.shatter(p,dir);
-  }
+
   igniteFlammableProps(center, radius = FIREBALL_BURN.ignitionRadius) {
     this.props.forEach(prop => {
       if (prop.destroyed || !isFireballCombustible(prop.type)) return;
@@ -987,13 +812,6 @@ class FrogWizardGame {
     if (progress.expired) this.extinguishProp(prop);
   }
 
-  freezeProp(p,t){
-    if (p.burning) this.extinguishProp(p);
-    p.frozen=t;
-    p.mat.color.set('#83d8ff');
-    p.mat.emissive.set('#245d82');
-    p.mat.emissiveIntensity=.45;
-  }
   shatter(p,dir){
     p.destroyed=true;this.propsDestroyed+=1;const pos=p.group.position.clone(),color=p.mat.color.clone();this.scene.remove(p.group);disposeObjectTree(p.group);
     for(let i=0;i<8;i++){const size=rand(.08,.2),o=new THREE.Mesh(new THREE.BoxGeometry(size,size,size),new THREE.MeshStandardMaterial({color}));o.position.set(pos.x+rand(-.28,.28),rand(.25,.9),pos.z+rand(-.28,.28));o.rotation.set(rand(0,Math.PI),rand(0,Math.PI),rand(0,Math.PI));this.scene.add(o);this.debris.push({object:o,v:new THREE.Vector3(dir.x*rand(1.5,3.8)+rand(-1,1),rand(1,3),dir.y*rand(1.5,3.8)+rand(-1,1)),age:0,duration:1.5});}
@@ -1148,42 +966,71 @@ class FrogWizardGame {
       }
     });
   }
-  updateEffects(dt){
-    for(let i=this.effects.length-1;i>=0;i--){const e=this.effects[i];e.age+=dt;const t=clamp(e.age/e.duration,0,1);
-      if(e.kind==='fire'){
-        // A quick ease-out and a modest arc make the projectile feel launched,
-        // rather than linearly slid from the wizard to the target.
-        const travel = 1 - Math.pow(1 - t, 3);
-        e.object.position.copy(e.start).lerp(e.target, travel);
-        e.object.position.y += Math.sin(Math.PI * t) * .28;
-        updateFireballVisual(THREE,e.object,e.age);
-        e.trail?.setPosition(e.object.position);
-        if(t>=1){
-          const impact=e.impactTarget||e.target;
-          e.trail?.finish();
-          const charge = e.charge ?? 1;
-          const radiusScale = .55 + charge * .45;
-          this.radial('Fireball',impact,FIREBALL_BURN.blastRadius * radiusScale,FIREBALL_BURN.explosionDamage * charge,'#ff875a',FIREBALL_BURN.explosionImpulse * charge,0);
-          this.igniteFlammableProps(impact,FIREBALL_BURN.ignitionRadius * radiusScale);
-          this.scene.remove(e.object);
-          this.disposeEffectObject(e.object);
-          this.effects.splice(i,1);
-          continue;
+  updateEffects(dt) {
+    for (let index = this.effects.length - 1; index >= 0; index--) {
+      const effect = this.effects[index];
+      effect.age += dt;
+      const progress = clamp(effect.age / effect.duration, 0, 1);
+      if (effect.kind === 'fire') {
+        const previous = effect.object.position.clone();
+        const values = ballisticPositionAt(effect.origin, effect.direction, effect.speed, effect.gravity, effect.age);
+        const next = new THREE.Vector3(values.x, values.y, values.z);
+        const collision = this.findFireballImpact(previous, next);
+        const groundHeight = this.worldStreamer.getHeightAt(next.x, next.z) + FIREBALL_TRAJECTORY.groundClearance;
+        let impactPoint = null;
+        if (collision) impactPoint = new THREE.Vector3(collision.point.x, collision.point.y, collision.point.z);
+        else if (next.y <= groundHeight) {
+          next.y = groundHeight;
+          impactPoint = next;
+        } else if (effect.age >= effect.maxDuration) impactPoint = next;
+
+        const visualPosition = impactPoint || next;
+        effect.object.position.copy(visualPosition);
+        const tangent = new THREE.Vector3(
+          effect.direction.x * effect.speed,
+          effect.direction.y * effect.speed - effect.gravity * effect.age,
+          effect.direction.z * effect.speed
+        );
+        if (tangent.lengthSq() > 1e-8) {
+          effect.object.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1), tangent.normalize());
         }
+        updateFireballVisual(THREE, effect.object, effect.age);
+        effect.trail?.setPosition(visualPosition);
+        if (impactPoint) {
+          effect.trail?.finish();
+          this.explodeFireball(impactPoint);
+          this.igniteFlammableProps(impactPoint, FIREBALL_BURN.ignitionRadius);
+          this.scene.remove(effect.object);
+          this.disposeEffectObject(effect.object);
+          this.effects.splice(index, 1);
+        }
+        continue;
       }
-      if(e.kind==='ring'){e.object.scale.setScalar(.6+t*e.scale);e.object.material.opacity=1-t;}
-      if(e.kind==='gravity'){const radius=e.radius||5.4;e.object.scale.setScalar(.8+t*radius*.78);e.object.rotation.y+=dt*2.7;e.object.material.opacity=.95-t*.5;
-        this.props.forEach(p=>{if(p.destroyed||p.frozen>0)return;const d=new THREE.Vector2(e.center.x-p.group.position.x,e.center.y-p.group.position.z),r=Math.max(.45,d.length());if(r<radius&&r>.001)p.velocity.addScaledVector(d.normalize(),dt*(2.2+3.1*(e.strength??1))/r);});
+      if (effect.kind === 'ring') {
+        effect.object.scale.setScalar(0.6 + progress * effect.scale);
+        effect.object.material.opacity = 1 - progress;
       }
-      if(e.kind==='line')e.object.material.opacity=(e.baseOpacity ?? 1)*(1-t);
-      if(t>=1){this.scene.remove(e.object);this.disposeEffectObject(e.object);this.effects.splice(i,1);}
+      if (progress >= 1) {
+        this.scene.remove(effect.object);
+        this.disposeEffectObject(effect.object);
+        this.effects.splice(index, 1);
+      }
     }
-    for(let i=this.debris.length-1;i>=0;i--){
-      const p=this.debris[i];p.age+=dt;p.v.y-=(p.gravity||5)*dt;p.object.position.addScaledVector(p.v,dt);
-      p.object.rotation.x+=dt*3;p.object.rotation.z+=dt*4;
-      const life=clamp(1-p.age/p.duration,0,1);p.object.scale.setScalar(Math.max(.01,life));
-      if(p.object.material?.transparent)p.object.material.opacity=life;
-      if(p.age>=p.duration){this.scene.remove(p.object);this.disposeEffectObject(p.object);this.debris.splice(i,1);}
+    for (let index = this.debris.length - 1; index >= 0; index--) {
+      const particle = this.debris[index];
+      particle.age += dt;
+      particle.v.y -= (particle.gravity || 5) * dt;
+      particle.object.position.addScaledVector(particle.v, dt);
+      particle.object.rotation.x += dt * 3;
+      particle.object.rotation.z += dt * 4;
+      const life = clamp(1 - particle.age / particle.duration, 0, 1);
+      particle.object.scale.setScalar(Math.max(0.01, life));
+      if (particle.object.material?.transparent) particle.object.material.opacity = life;
+      if (particle.age >= particle.duration) {
+        this.scene.remove(particle.object);
+        this.disposeEffectObject(particle.object);
+        this.debris.splice(index, 1);
+      }
     }
   }
 
@@ -1211,7 +1058,6 @@ class FrogWizardGame {
       this.spellVFX.update(dt);
     }
     this.updateCamera(frameDelta);
-    if (this.chargePointer !== null) this.updateSpellCharge();
     this.worldHudElapsed+=frameDelta;
     if(this.worldHudElapsed>=.2){this.worldHudElapsed=0;this.updateWorldReadout();}
     this.renderer.render(this.scene,this.camera);
@@ -1226,14 +1072,8 @@ class FrogWizardGame {
     this.resizeObserver.disconnect();
     this.clock.dispose();
     this.glowTexture.dispose();
-    this.spellTrailTexture.dispose();
     this.spellVFX.dispose();
-    this.clearSpellChargeVisual();
-    if (this.chargeVisual) {
-      this.player?.remove(this.chargeVisual);
-      this.chargeVisual.material.dispose();
-      this.chargeVisual = null;
-    }
+    this.clearGlyphDrawing();
     this.worldStreamer?.dispose();
     if (this.aimPreview) disposeObjectTree(this.aimPreview);
     if(this.frogRoot)disposeObjectTree(this.frogRoot);
