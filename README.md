@@ -13,7 +13,7 @@ Frog Wizard now runs natively in the browser on **Three.js 0.187.0** with **Vite
 - Desktop movement with WASD or arrow keys relative to camera facing; hold Shift to run. Hold the right mouse button and drag to orbit the follow camera.
 - Touch movement on the left side and hold-to-charge spell casting on the right side.
 - Five selectable spells: use keys 1–5, the mouse wheel, or the spell buttons in the side panel.
-- Hold the cast pointer to gather power; a quick tap starts at one-third power, and a 1.1-second charge reaches full strength. Release to cast at the pointer target.
+- Hold the cast button to gather power; a quick tap starts at one-third power, and a 1.1-second charge reaches full strength. With a mouse, move to look and aim through the screen-centre ray while charging; release to cast. Touch aiming follows the finger on the right side.
 - World time slows to 15% while a spell is charging and eases back over 250 ms after release or cancellation.
 - Fireball, Thunderbolt, Frost, Gravity and Chaos effects with batched, procedural particle VFX powered by three.quarks (MIT): layered embers, electric sparks, icy bursts, a gravity vortex and prismatic Chaos energy.
 - All new spell VFX textures and shaders are generated locally at runtime; no paid assets, asset subscriptions or remote effect services are required.

@@ -85,3 +85,13 @@ kbd{border-color:#849d8a6b;background:#fffdf4;color:#405c5c}
 .charge-label strong{flex:none;color:#ffe2a6;font:8px 'DM Mono',monospace;letter-spacing:.08em}
 .charge-track{height:4px;overflow:hidden;border-radius:99px;background:#ffffff35}
 .charge-track span{display:block;width:0;height:100%;border-radius:inherit;background:linear-gradient(90deg,#8fe1de,#ffe0a2);box-shadow:0 0 10px #fff3c1;transition:width .06s linear}
+
+
+/* Centre-screen aim while charging, following the reference game's mouse-look loop */
+#game-canvas.charging-spell{cursor:none}
+.aim-reticle{position:absolute;z-index:4;left:50%;top:50%;width:18px;height:18px;display:none;align-items:center;justify-content:center;transform:translate(-50%,-50%);pointer-events:none;border:1px solid #fff3d4a8;border-radius:50%;box-shadow:0 0 12px #284d4b8c,inset 0 0 6px #ffffff42}
+.aim-reticle:before,.aim-reticle:after{content:"";position:absolute;background:#fff8e4b8;box-shadow:0 0 5px #fff}
+.aim-reticle:before{width:26px;height:1px}
+.aim-reticle:after{width:1px;height:26px}
+.aim-reticle i{width:3px;height:3px;border-radius:50%;background:#fff7d9;box-shadow:0 0 5px #fff}
+#game-canvas.charging-spell + .aim-reticle{display:flex}

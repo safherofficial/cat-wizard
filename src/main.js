@@ -106,6 +106,7 @@ class FrogWizardGame {
     this.chargePointer = null;
     this.chargePointerType = null;
     this.chargeScreenPoint = null;
+    this.chargeLastPointer = null;
     this.chargeStartedAt = 0;
     this.chargePower = chargePowerAt(0);
     this.chargeVisual = null;
@@ -564,7 +565,8 @@ class FrogWizardGame {
         return;
       }
       if (e.pointerId === this.chargePointer) {
-        this.chargeScreenPoint = { x: e.clientX, y: e.clientY };
+        if (this.chargePointerType === 'mouse') this.updateChargeLook(e);
+        else this.chargeScreenPoint = { x: e.clientX, y: e.clientY };
         e.preventDefault();
       }
     });
@@ -582,7 +584,7 @@ class FrogWizardGame {
       }
       if (e.pointerId === this.chargePointer) {
         if (e.type === 'pointerup') {
-          this.chargeScreenPoint = { x: e.clientX, y: e.clientY };
+          this.updateChargeLook(e);
           this.finishSpellCharge();
         } else {
           this.cancelSpellCharge(e.type);
@@ -626,6 +628,7 @@ class FrogWizardGame {
     this.chargePointer = event.pointerId;
     this.chargePointerType = event.pointerType || 'mouse';
     this.chargeScreenPoint = { x: event.clientX, y: event.clientY };
+    this.chargeLastPointer = { x: event.clientX, y: event.clientY };
     this.chargeStartedAt = performance.now();
     this.chargePower = chargePowerAt(0);
     this.timeScale = .15;
@@ -637,12 +640,35 @@ class FrogWizardGame {
     return true;
   }
 
+  updateChargeLook(event) {
+    if (!event || !this.chargeLastPointer || this.chargePointerType !== 'mouse') return false;
+    const deltaX = event.clientX - this.chargeLastPointer.x;
+    const deltaY = event.clientY - this.chargeLastPointer.y;
+    this.cameraYaw -= deltaX * this.cameraSensitivity;
+    this.cameraYaw = Math.atan2(Math.sin(this.cameraYaw), Math.cos(this.cameraYaw));
+    this.cameraPitch = clamp(
+      this.cameraPitch + deltaY * this.cameraSensitivity,
+      this.cameraPitchLimits.min,
+      this.cameraPitchLimits.max
+    );
+    this.chargeLastPointer = { x: event.clientX, y: event.clientY };
+    return true;
+  }
+
+  getChargeAimPoint() {
+    if (this.chargePointerType !== 'mouse') return this.chargeScreenPoint;
+    const rect = this.canvas.getBoundingClientRect();
+    // The view direction is the mouse aim: the screen-centre ray determines
+    // where a charged spell lands, while mouse movement turns the follow camera.
+    return { x: rect.left + rect.width * .5, y: rect.top + rect.height * .5 };
+  }
+
   updateSpellCharge() {
     if (this.chargePointer === null) return null;
     const elapsed = Math.max(0, performance.now() - this.chargeStartedAt);
     const progress = chargeProgressAt(elapsed);
     this.chargePower = chargePowerAt(elapsed);
-    const target = this.screenToWorld(this.chargeScreenPoint);
+    const target = this.screenToWorld(this.getChargeAimPoint());
     this.updateAimPreview(target, progress);
     if (this.chargeVisual) {
       const pulse = 1 + Math.sin(performance.now() * .012) * .075;
@@ -675,11 +701,12 @@ class FrogWizardGame {
     if (this.chargePointer === null) return false;
     const elapsed = Math.max(0, performance.now() - this.chargeStartedAt);
     const power = chargePowerAt(elapsed);
-    const target = this.screenToWorld(this.chargeScreenPoint);
+    const target = this.screenToWorld(this.getChargeAimPoint());
     const spell = this.selectedSpell;
     this.chargePointer = null;
     this.chargePointerType = null;
     this.chargeScreenPoint = null;
+    this.chargeLastPointer = null;
     this.chargeStartedAt = 0;
     this.chargePower = power;
     this.clearSpellChargeVisual();
@@ -693,6 +720,7 @@ class FrogWizardGame {
     this.chargePointer = null;
     this.chargePointerType = null;
     this.chargeScreenPoint = null;
+    this.chargeLastPointer = null;
     this.chargeStartedAt = 0;
     this.clearSpellChargeVisual();
     this.timeScale = 1;
