@@ -53,6 +53,35 @@ function readFloatAccessor(glb, accessorIndex) {
   return values;
 }
 
+function readAccessor(glb, accessorIndex) {
+  const accessor = glb.json.accessors[accessorIndex];
+  const components = ({ SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 })[accessor.type];
+  assert.ok(components, 'accessor type must be supported');
+  const view = glb.json.bufferViews[accessor.bufferView];
+  const componentBytes = ({ 5121: 1, 5123: 2, 5125: 4, 5126: 4 })[accessor.componentType];
+  assert.ok(componentBytes, 'accessor component type must be supported');
+  const stride = view.byteStride || components * componentBytes;
+  const start = glb.binaryOffset + (view.byteOffset || 0) + (accessor.byteOffset || 0);
+  const values = [];
+
+  for (let item = 0; item < accessor.count; item += 1) {
+    const row = [];
+    for (let component = 0; component < components; component += 1) {
+      const offset = start + item * stride + component * componentBytes;
+      let value;
+      if (accessor.componentType === 5121) value = glb.bytes.readUInt8(offset);
+      else if (accessor.componentType === 5123) value = glb.bytes.readUInt16LE(offset);
+      else if (accessor.componentType === 5125) value = glb.bytes.readUInt32LE(offset);
+      else value = glb.bytes.readFloatLE(offset);
+      if (accessor.normalized && accessor.componentType === 5121) value /= 255;
+      if (accessor.normalized && accessor.componentType === 5123) value /= 65535;
+      row.push(value);
+    }
+    values.push(row);
+  }
+  return values;
+}
+
 function quaternionAngleDegrees(a, b) {
   const dot = Math.min(1, Math.abs(a.reduce((sum, value, index) => sum + value * b[index], 0)));
   return 2 * Math.acos(dot) * 180 / Math.PI;
@@ -95,6 +124,80 @@ test('staff is exported as a child of the hand bone, not as a floating root prop
   const parentIndex = parents.get(staffIndex);
   assert.notEqual(parentIndex, undefined, 'Staff must have a parent node');
   assert.match(nodes[parentIndex].name || '', /^hand\.[LR]$/i, 'Staff must be bone-parented to a humanoid hand');
+});
+
+test('Hat is rigidly skinned to the head joint without stray arm or torso influences', () => {
+  const glb = readGlb(assetPath);
+  const nodes = glb.json.nodes || [];
+  const hatIndex = nodes.findIndex(node => node.name === 'Hat');
+  const headIndex = nodes.findIndex(node => node.name === 'spine.006');
+  assert.ok(hatIndex >= 0, 'Hat mesh node must exist');
+  assert.ok(headIndex >= 0, 'head joint spine.006 must exist');
+
+  const hat = nodes[hatIndex];
+  assert.ok(Number.isInteger(hat.skin), 'Hat must keep an armature skin');
+  const skin = glb.json.skins[hat.skin];
+  const headJointIndex = skin.joints.indexOf(headIndex);
+  assert.ok(headJointIndex >= 0, 'Hat skin must include the head joint');
+
+  const mesh = glb.json.meshes[hat.mesh];
+  assert.ok(mesh?.primitives?.length > 0, 'Hat must have renderable geometry');
+  for (const primitive of mesh.primitives) {
+    const jointAccessor = primitive.attributes.JOINTS_0;
+    const weightAccessor = primitive.attributes.WEIGHTS_0;
+    assert.ok(Number.isInteger(jointAccessor), 'Hat vertices must have joint indices');
+    assert.ok(Number.isInteger(weightAccessor), 'Hat vertices must have skin weights');
+
+    const joints = readAccessor(glb, jointAccessor);
+    const weights = readAccessor(glb, weightAccessor);
+    assert.equal(joints.length, weights.length, 'Hat joint/weight vertex counts must match');
+    for (let vertex = 0; vertex < joints.length; vertex += 1) {
+      const strongest = weights[vertex].indexOf(Math.max(...weights[vertex]));
+      assert.equal(
+        joints[vertex][strongest],
+        headJointIndex,
+        'every Hat vertex must be influenced primarily by spine.006'
+      );
+      assert.ok(
+        weights[vertex][strongest] >= 0.999,
+        'Hat must be rigidly weighted to the head (no arm/breast deformation)'
+      );
+    }
+  }
+});
+
+test('Book is attached to the animated torso bone, not the character root', () => {
+  const { json } = readGlb(assetPath);
+  const nodes = json.nodes || [];
+  const bookIndex = nodes.findIndex(node => node.name === 'Book');
+  const torsoIndex = nodes.findIndex(node => node.name === 'spine.002');
+  assert.ok(bookIndex >= 0, 'Book mesh node must exist');
+  assert.ok(torsoIndex >= 0, 'torso bone spine.002 must exist');
+
+  const parents = new Map();
+  nodes.forEach((node, parentIndex) => {
+    for (const childIndex of node.children || []) parents.set(childIndex, parentIndex);
+  });
+  assert.equal(
+    parents.get(bookIndex),
+    torsoIndex,
+    'Book must be a child of spine.002 so it follows torso motion'
+  );
+  assert.equal(nodes[bookIndex].skin, undefined, 'Book should remain a rigid bone-parented accessory');
+});
+
+test('Hat and Book transforms remain finite and non-degenerate', () => {
+  const { json } = readGlb(assetPath);
+  for (const name of ['Hat', 'Book', 'Staff']) {
+    const node = json.nodes.find(item => item.name === name);
+    assert.ok(node, name + ' node must exist');
+    for (const component of [...(node.translation || [0, 0, 0]), ...(node.rotation || [0, 0, 0, 1]), ...(node.scale || [1, 1, 1])]) {
+      assert.ok(Number.isFinite(component), name + ' transform components must be finite');
+    }
+    for (const scale of node.scale || [1, 1, 1]) {
+      assert.ok(Math.abs(scale) > 1e-6, name + ' scale must not collapse any axis');
+    }
+  }
 });
 
 test('Idle has a clearly relaxed shoulder/upper-arm pose on both sides', () => {

@@ -685,6 +685,143 @@ def glb_json(path):
     return json.loads(data[20:20 + chunk_length].decode("utf-8").rstrip(" \t\r\n\0"))
 
 
+def rigid_skin_mesh_to_bone(mesh, armature, bone_name):
+    if mesh.type != "MESH":
+        raise RuntimeError(f"{mesh.name} is not a mesh.")
+    if armature.data.bones.get(bone_name) is None:
+        raise RuntimeError(f"Cannot rigid-skin {mesh.name}: missing bone {bone_name}.")
+
+    armature_modifiers = [
+        modifier for modifier in mesh.modifiers
+        if modifier.type == "ARMATURE" and modifier.object == armature
+    ]
+    if not armature_modifiers:
+        raise RuntimeError(
+            f"{mesh.name} has no Armature modifier targeting {armature.name}; refusing to export an unskinned hat."
+        )
+
+    # A hat is a rigid accessory, not a soft part of the torso. Its source FBX
+    # had scattered low-weight influences on chest, breast and finger joints.
+    # Give every vertex one normalized influence: the actual head bone.
+    for group in list(mesh.vertex_groups):
+        mesh.vertex_groups.remove(group)
+    head_group = mesh.vertex_groups.new(name=bone_name)
+    vertex_indices = list(range(len(mesh.data.vertices)))
+    if not vertex_indices:
+        raise RuntimeError(f"{mesh.name} has no vertices.")
+    head_group.add(vertex_indices, 1.0, "REPLACE")
+
+    for modifier in armature_modifiers:
+        modifier.use_vertex_groups = True
+        modifier.use_bone_envelopes = False
+        modifier.use_deform_preserve_volume = False
+
+    bpy.context.view_layer.update()
+    invalid = []
+    for vertex in mesh.data.vertices:
+        assignments = [
+            assignment for assignment in vertex.groups
+            if mesh.vertex_groups[assignment.group].name == bone_name
+        ]
+        if len(assignments) != 1 or abs(assignments[0].weight - 1.0) > 1e-5:
+            invalid.append(vertex.index)
+            if len(invalid) >= 8:
+                break
+    if invalid:
+        raise RuntimeError(f"{mesh.name} rigid head weights are invalid on vertices {invalid}.")
+
+    return {
+        "mesh": mesh.name,
+        "armature": armature.name,
+        "head_bone": bone_name,
+        "vertices": len(mesh.data.vertices),
+        "weight_mode": "single-bone rigid 1.0",
+        "modifier_count": len(armature_modifiers),
+    }
+
+
+def attach_rigid_prop_to_bone(meshes, armature, bone_name):
+    if armature.data.bones.get(bone_name) is None:
+        raise RuntimeError(f"Cannot attach prop: rig is missing bone {bone_name}.")
+    attached = []
+    for mesh in meshes:
+        if mesh.type != "MESH":
+            raise RuntimeError(f"{mesh.name} is not a mesh.")
+        world_transform = mesh.matrix_world.copy()
+        mesh.parent = armature
+        mesh.parent_type = "BONE"
+        mesh.parent_bone = bone_name
+        mesh.matrix_parent_inverse = Matrix.Identity(4)
+        mesh.matrix_world = world_transform
+        attached.append(mesh.name)
+
+    bpy.context.view_layer.update()
+    for mesh in meshes:
+        if mesh.parent != armature or mesh.parent_type != "BONE" or mesh.parent_bone != bone_name:
+            raise RuntimeError(f"{mesh.name} failed to attach to {bone_name}.")
+    return {
+        "meshes": attached,
+        "armature": armature.name,
+        "bone": bone_name,
+        "parent_type": "BONE",
+        "world_transform_preserved": True,
+    }
+
+
+def find_named_meshes(meshes, *tokens):
+    tokens = tuple(token.lower() for token in tokens)
+    found = [mesh for mesh in meshes if any(token in mesh.name.lower() for token in tokens)]
+    if not found:
+        raise RuntimeError(f"Required accessory mesh not found (looking for {tokens}).")
+    return found
+
+
+def audit_mesh_objects(meshes):
+    records = []
+    for obj in meshes:
+        depsgraph = bpy.context.evaluated_depsgraph_get()
+        evaluated = obj.evaluated_get(depsgraph)
+        world_corners = [evaluated.matrix_world @ Vector(corner) for corner in evaluated.bound_box]
+        minimum = [min(point[axis] for point in world_corners) for axis in range(3)]
+        maximum = [max(point[axis] for point in world_corners) for axis in range(3)]
+
+        group_counts = {group.index: {"name": group.name, "vertices": 0, "weight_sum": 0.0, "max_weight": 0.0}
+                        for group in obj.vertex_groups}
+        for vertex in obj.data.vertices:
+            for assignment in vertex.groups:
+                entry = group_counts.get(assignment.group)
+                if entry is None or assignment.weight <= 1e-5:
+                    continue
+                entry["vertices"] += 1
+                entry["weight_sum"] += assignment.weight
+                entry["max_weight"] = max(entry["max_weight"], assignment.weight)
+
+        groups = []
+        for entry in group_counts.values():
+            if entry["vertices"] == 0:
+                continue
+            groups.append({
+                "name": entry["name"],
+                "vertices": entry["vertices"],
+                "weight_sum": round(entry["weight_sum"], 4),
+                "max_weight": round(entry["max_weight"], 4),
+            })
+
+        records.append({
+            "name": obj.name,
+            "vertices": len(obj.data.vertices),
+            "polygons": len(obj.data.polygons),
+            "materials": [slot.material.name if slot.material else None for slot in obj.material_slots],
+            "parent": obj.parent.name if obj.parent else None,
+            "parent_type": obj.parent_type,
+            "parent_bone": obj.parent_bone or None,
+            "world_bounds_min": [round(value, 5) for value in minimum],
+            "world_bounds_max": [round(value, 5) for value in maximum],
+            "vertex_groups": groups,
+        })
+    return records
+
+
 def main():
     args = arguments()
     fbx_path = os.path.abspath(args.fbx)
@@ -752,6 +889,20 @@ def main():
         staff_objects, primary_staff, hand_meshes, armature, staff_side
     )
 
+    # Rigidly skin the Hat to the head joint. It was originally parented
+    # to the armature, but its FBX weights leaked onto chest, breast and finger
+    # bones; that makes a rigid hat warp when the arms/torso animate.
+    hat_meshes = find_named_meshes(meshes, "hat")
+    hat_rigging = []
+    for hat_mesh in hat_meshes:
+        hat_rigging.append(rigid_skin_mesh_to_bone(hat_mesh, armature, "spine.006"))
+
+    # The Book is a rigid carried accessory, not a skinned part of the body.
+    # Parent it to the lower torso joint so it follows the character's body
+    # lean/twist and never remains behind as a world/root-level floating prop.
+    book_meshes = find_named_meshes(meshes, "book")
+    book_attachment = attach_rigid_prop_to_bone(book_meshes, armature, "spine.002")
+
     # Generate five named clips from the imported skeleton. The captured
     # finger pose is preserved in every clip so the prop never slips away.
     animation_end_frames = build_animation_library(
@@ -818,6 +969,35 @@ def main():
             f"Exported Staff parent is {parent_name!r}; expected hand.{staff_side}."
         )
 
+    # Verify both accessories survive export with the intended rig hierarchy.
+    node_by_name = {node.get("name"): index for index, node in enumerate(glb.get("nodes", []))}
+    for hat_mesh in hat_meshes:
+        hat_index = node_by_name.get(hat_mesh.name)
+        if hat_index is None:
+            raise RuntimeError(f"Exported GLB is missing Hat node {hat_mesh.name}.")
+        hat_node = glb["nodes"][hat_index]
+        if hat_node.get("skin") is None:
+            raise RuntimeError(f"Exported Hat node {hat_mesh.name} has no skin.")
+        hat_skin = glb["skins"][hat_node["skin"]]
+        joint_names = [glb["nodes"][joint].get("name") for joint in hat_skin.get("joints", [])]
+        if "spine.006" not in joint_names:
+            raise RuntimeError("Exported Hat skin does not contain the head joint spine.006.")
+
+    parent_by_node = {}
+    for parent_index, node in enumerate(glb.get("nodes", [])):
+        for child_index in node.get("children", []):
+            parent_by_node[child_index] = parent_index
+    for book_mesh in book_meshes:
+        book_index = node_by_name.get(book_mesh.name)
+        if book_index is None:
+            raise RuntimeError(f"Exported GLB is missing Book node {book_mesh.name}.")
+        book_parent = parent_by_node.get(book_index)
+        book_parent_name = glb["nodes"][book_parent].get("name") if book_parent is not None else None
+        if book_parent_name != "spine.002":
+            raise RuntimeError(
+                f"Exported Book parent is {book_parent_name!r}; expected spine.002."
+            )
+
     # Capture the Idle action in four directions for a visual audit.
     for obj in (armature, root):
         for track in obj.animation_data.nla_tracks:
@@ -834,6 +1014,7 @@ def main():
             "armature_count": len(armatures),
             "bone_count": len(armature.data.bones),
             "bone_names": sorted(bone.name for bone in armature.data.bones),
+            "mesh_audit": audit_mesh_objects(meshes),
             "textured_materials": textured_materials,
             "texture": os.path.basename(texture_path),
         },
@@ -851,6 +1032,8 @@ def main():
             "animation_end_frames": animation_end_frames,
         },
         "rigging": {
+            "hat": hat_rigging,
+            "book": book_attachment,
             "staff_attachment": staff_attachment,
             "staff_hand_distance_before_attachment_m": {
                 side: round(distance, 4) for side, distance in hand_distances.items()
@@ -867,6 +1050,8 @@ def main():
             "Idle uses a deliberately asymmetric resting stance: the staff arm is relaxed but angled down, and the free arm hangs lower.",
             "The Staff mesh is bone-parented to the nearest humanoid hand and its grip point is aligned to the evaluated palm mesh.",
             "All five finger chains curl toward the Staff axis and their local rotations are keyed in every animation clip.",
+            "The Hat is rigidly weighted 100% to the head joint spine.006 to prevent deformation from unrelated torso/arm weights.",
+            "The Book is bone-parented to spine.002 so it follows torso lean and twist instead of remaining attached to the world root.",
             "Base-color image from the ZIP was rebound to the FBX BakePainting material and embedded in the GLB.",
         ],
     }

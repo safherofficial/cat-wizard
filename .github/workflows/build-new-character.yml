@@ -5,6 +5,7 @@ on:
     branches:
       - feat/replace-main-character
       - fix/staff-rigging
+      - fix/hat-book-rigging
   workflow_dispatch:
 
 permissions:
