@@ -17,6 +17,7 @@ import { cameraRelativeMovement } from './camera-controls.js';
 import { disableSkinnedMeshFrustumCulling, forceOpaqueCharacterMaterials } from './character-rendering.js';
 import { replaceSiegeTroopsWithSoldierModel } from './siege-soldiers.js';
 import { createSiegeRagdoll, stepSiegeRagdoll } from './siege-ragdoll.js';
+import { createSiegeSoldierFragments } from './siege-dismember.js';
 import { WorldStreamer, WORLD_RADIUS_METERS } from './world-stream.js';
 import { buildDestructibleCastle } from './castle.js';
 import './style.css';
@@ -108,6 +109,7 @@ class FrogWizardGame {
     this.gestureCanvasRatio = 1;
     this.glyphClearTimer = null;
     this.fireballGlyph = document.getElementById('fireball-glyph');
+    this.fireballScreenDim = document.getElementById('fireball-screen-dim');
     this.fireballGlyphTimer = null;
     this.staffChargeProgress = 0;
     this.staffChargeBurst = 0;
@@ -505,11 +507,14 @@ class FrogWizardGame {
       this.fireballGlyphTimer = null;
     }
     this.fireballGlyph.classList.remove('is-burning');
-    // Restart the burn-in animation for every successful cast.
+    this.fireballScreenDim?.classList.remove('is-active');
+    // Restart the seal and its subtle screen dim for every successful cast.
     void this.fireballGlyph.offsetWidth;
     this.fireballGlyph.classList.add('is-burning');
+    this.fireballScreenDim?.classList.add('is-active');
     this.fireballGlyphTimer = window.setTimeout(() => {
       this.fireballGlyph?.classList.remove('is-burning');
+      this.fireballScreenDim?.classList.remove('is-active');
       this.fireballGlyphTimer = null;
     }, 1150);
   }
@@ -1354,9 +1359,28 @@ class FrogWizardGame {
     if (this.siege) {
       const killed = applySiegeBlast(this.siege, point, blastRadius, directTarget);
       killed.forEach(unit => {
-        unit.ragdoll = createSiegeRagdoll(unit, point, blastRadius, directTarget);
         const color = unit.faction === 'defender' ? '#f07848' : '#f2d18a';
-        this.burst(new THREE.Vector3(unit.group.position.x, unit.group.position.y + .9, unit.group.position.z), color, 3, .42);
+        const dismemberment = createSiegeSoldierFragments(THREE, unit, unit.lastBlastDamage, point);
+        if (dismemberment?.fragments?.length) {
+          dismemberment.fragments.forEach(fragment => {
+            this.scene.add(fragment.object);
+            this.debris.push(fragment);
+          });
+          // Replace the intact skinned soldier with posed, independently
+          // ballistic body sections; stronger hits create finer fragments.
+          unit.group.visible = false;
+          unit.group.parent?.remove(unit.group);
+          unit.ragdoll = { removed: true, dismembered: true, tier: dismemberment.tier };
+          this.burst(
+            new THREE.Vector3(unit.group.position.x, unit.group.position.y + .9, unit.group.position.z),
+            color,
+            3 + Math.round(dismemberment.severity * 7),
+            .58 + dismemberment.severity * .6
+          );
+        } else {
+          unit.ragdoll = createSiegeRagdoll(unit, point, blastRadius, directTarget);
+          this.burst(new THREE.Vector3(unit.group.position.x, unit.group.position.y + .9, unit.group.position.z), color, 3, .42);
+        }
       });
       if (killed.length) {
         const enemyKills = killed.filter(unit => unit.faction === 'defender').length;
@@ -1786,8 +1810,34 @@ class FrogWizardGame {
       particle.age += dt;
       particle.v.y -= (particle.gravity || 5) * dt;
       particle.object.position.addScaledVector(particle.v, dt);
-      particle.object.rotation.x += dt * 3;
-      particle.object.rotation.z += dt * 4;
+      if (particle.siegeFragment) {
+        const groundY = this.worldStreamer.getHeightAt(
+          particle.object.position.x,
+          particle.object.position.z
+        );
+        const floor = groundY + (particle.groundRadius || .12);
+        if (particle.object.position.y <= floor && particle.v.y < 0) {
+          particle.object.position.y = floor;
+          if (particle.bounces < 1 && -particle.v.y > 2.2) {
+            particle.v.y = -particle.v.y * .2;
+            particle.v.x *= .72;
+            particle.v.z *= .72;
+            particle.bounces++;
+          } else {
+            particle.v.y = 0;
+            particle.v.x *= .58;
+            particle.v.z *= .58;
+          }
+        }
+      }
+      if (particle.spin) {
+        particle.object.rotation.x += particle.spin.x * dt;
+        particle.object.rotation.y += particle.spin.y * dt;
+        particle.object.rotation.z += particle.spin.z * dt;
+      } else {
+        particle.object.rotation.x += dt * 3;
+        particle.object.rotation.z += dt * 4;
+      }
       const life = clamp(1 - particle.age / particle.duration, 0, 1);
       particle.object.scale.setScalar(Math.max(0.01, life));
       if (particle.object.material?.transparent) particle.object.material.opacity = life;
