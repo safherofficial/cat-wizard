@@ -6,7 +6,7 @@ export const WORLD_VISIBLE_RADIUS_METERS = 32000;
 export const WORLD_METERS_PER_UNIT = 1;
 export const WORLD_CHUNK_SIZE = 512;
 export const WORLD_CHUNK_SEGMENTS = 96;
-export const WORLD_ACTIVE_CHUNK_RADIUS = 1;
+export const WORLD_ACTIVE_CHUNK_RADIUS = 2;
 
 const LEGACY_MEADOW_GAP = Object.freeze({
   minX: -36,
