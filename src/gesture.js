@@ -22,12 +22,8 @@ const pathLength=p=>p.slice(1).reduce((s,v,i)=>s+distance(p[i],v),0);
 function atAngle(p,t,a){const c=centroid(p),co=Math.cos(a),si=Math.sin(a);let total=0;for(let i=0;i<p.length;i++){const x=p[i].x-c.x,y=p[i].y-c.y;total+=distance({x:x*co-y*si,y:x*si+y*co},t[i]);}return total/p.length;}
 function bestAngle(p,t){let a=-Math.PI*.25,b=Math.PI*.25,x1=PHI*a+(1-PHI)*b,x2=(1-PHI)*a+PHI*b,f1=atAngle(p,t,x1),f2=atAngle(p,t,x2);while(Math.abs(b-a)>Math.PI/90){if(f1<f2){b=x2;x2=x1;f2=f1;x1=PHI*a+(1-PHI)*b;f1=atAngle(p,t,x1);}else{a=x1;x1=x2;f1=f2;x2=(1-PHI)*a+PHI*b;f2=atAngle(p,t,x2);}}return Math.min(f1,f2);}
 const circle=()=>Array.from({length:64},(_,i)=>{const a=2*Math.PI*i/63;return{x:Math.cos(a)*100,y:Math.sin(a)*100};});
-const lightning=()=>[{x:-52,y:-112},{x:12,y:-28},{x:-26,y:-18},{x:46,y:26},{x:8,y:34},{x:50,y:116}];
-const triangle=()=>[{x:0,y:-112},{x:106,y:82},{x:-106,y:82},{x:0,y:-112}];
-const spiral=()=>Array.from({length:60},(_,i)=>{const t=i/59,a=t*Math.PI*4.4,r=112*(1-t);return{x:Math.cos(a)*r,y:Math.sin(a)*r};});
-const star=()=>Array.from({length:11},(_,i)=>{const a=-Math.PI/2+i*Math.PI/5,r=i%2===0?112:48;return{x:Math.cos(a)*r,y:Math.sin(a)*r};});
-const defs=[['Fireball',circle()],['Thunderbolt',lightning()],['Frost',triangle()],['Gravity',spiral()],['Chaos',star()]];
-const CLOSED_GLYPHS = new Set(['Fireball', 'Frost', 'Chaos']);
+const defs=[['Fireball',circle()]];
+const CLOSED_GLYPHS = new Set(['Fireball']);
 const CLOSED_GLYPH_GAP_RATIO = .13;
 const templates=defs.flatMap(([spell,p])=>[{spell,points:normalizePath(p)},{spell,points:normalizePath([...p].reverse())}]);
 // Closed runes have no meaningful first point. Compare every possible starting
@@ -95,7 +91,7 @@ export function recognizeGesture(input){
   const chord = distance(stroke[0], stroke.at(-1));
   if (len < 70 || len / Math.max(chord, .001) < 1.12) return null;
 
-  // Fireball, Frost and Chaos are closed runes. Reject incomplete loops before
+  // Fireball are closed runes. Reject incomplete loops before
   // comparing templates so an open arc cannot accidentally trigger one.
   // A small release gap is normal with a mouse; a mostly unfinished arc is
   // not. Measure the gap against the actual path length, not its bounding box.
@@ -125,9 +121,5 @@ export function recognizeGesture(input){
   return { spell, confidence: best, margin };
 }
 export const SPELLS=Object.freeze({
-  Fireball:{name:'Fireball',glyph:'○',color:'#ff875a'},
-  Thunderbolt:{name:'Thunderbolt',glyph:'ϟ',color:'#ffe07b'},
-  Frost:{name:'Frost',glyph:'△',color:'#83d8ff'},
-  Gravity:{name:'Gravity',glyph:'◉',color:'#bc9aff'},
-  Chaos:{name:'Chaos',glyph:'✶',color:'#ff9bce'}
+  Fireball:{name:'Fireball',glyph:'○',color:'#ff875a'}
 });
