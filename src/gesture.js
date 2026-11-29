@@ -28,8 +28,43 @@ const spiral=()=>Array.from({length:60},(_,i)=>{const t=i/59,a=t*Math.PI*4.4,r=1
 const star=()=>Array.from({length:11},(_,i)=>{const a=-Math.PI/2+i*Math.PI/5,r=i%2===0?112:48;return{x:Math.cos(a)*r,y:Math.sin(a)*r};});
 const defs=[['Fireball',circle()],['Thunderbolt',lightning()],['Frost',triangle()],['Gravity',spiral()],['Chaos',star()]];
 const CLOSED_GLYPHS = new Set(['Fireball', 'Frost', 'Chaos']);
-const CLOSED_GLYPH_GAP_RATIO = .28;
+const CLOSED_GLYPH_GAP_RATIO = .13;
 const templates=defs.flatMap(([spell,p])=>[{spell,points:normalizePath(p)},{spell,points:normalizePath([...p].reverse())}]);
+// Closed runes have no meaningful first point. Compare every possible starting
+// position on the loop so the player can begin drawing at any corner or edge.
+function bestClosedAngle(path, template) {
+  const unique = distance(template[0], template.at(-1)) < .001
+    ? template.slice(0, -1)
+    : template;
+  const count = path.length;
+  const baseCount = unique.length;
+  if (baseCount < 3) return bestAngle(path, template);
+
+  // Re-sample the closed template without duplicating its start/end point.
+  const loop = Array.from({ length: count }, (_, index) => {
+    const position = index * baseCount / count;
+    const start = Math.floor(position);
+    const fraction = position - start;
+    const a = unique[start % baseCount];
+    const b = unique[(start + 1) % baseCount];
+    return {
+      x: a.x + (b.x - a.x) * fraction,
+      y: a.y + (b.y - a.y) * fraction
+    };
+  });
+
+  let best = Infinity;
+  for (let offset = 0; offset < count; offset++) {
+    const shifted = new Array(count);
+    for (let index = 0; index < count; index++) {
+      shifted[index] = loop[(index + offset) % count];
+    }
+    const error = bestAngle(path, shifted);
+    if (error < best) best = error;
+  }
+  return best;
+}
+
 function cleanGesturePath(input) {
   if (!Array.isArray(input)) return [];
   const clean = [];
@@ -62,7 +97,9 @@ export function recognizeGesture(input){
 
   // Fireball, Frost and Chaos are closed runes. Reject incomplete loops before
   // comparing templates so an open arc cannot accidentally trigger one.
-  const closedLimit = Math.max(12, pathBoundsDiagonal(stroke) * CLOSED_GLYPH_GAP_RATIO);
+  // A small release gap is normal with a mouse; a mostly unfinished arc is
+  // not. Measure the gap against the actual path length, not its bounding box.
+  const closedLimit = Math.max(14, len * CLOSED_GLYPH_GAP_RATIO);
   const isClosed = chord <= closedLimit;
   const p = normalizePath(stroke);
   if (!p) return null;
@@ -70,7 +107,10 @@ export function recognizeGesture(input){
   let best = -Infinity, second = -Infinity, spell = null;
   for (const template of templates) {
     if (CLOSED_GLYPHS.has(template.spell) && !isClosed) continue;
-    const score = Math.max(0, Math.min(1, 1 - bestAngle(p, template.points) / HALF_DIAGONAL));
+    const error = CLOSED_GLYPHS.has(template.spell)
+      ? bestClosedAngle(p, template.points)
+      : bestAngle(p, template.points);
+    const score = Math.max(0, Math.min(1, 1 - error / HALF_DIAGONAL));
     if (score > best) {
       if (spell !== template.spell) second = best;
       best = score;
