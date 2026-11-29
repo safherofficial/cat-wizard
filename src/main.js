@@ -1330,7 +1330,11 @@ class FrogWizardGame {
     }
   }
 
-  updateCamera(realDt){if(this.frogMixer&&!this.firstPersonMode)this.frogMixer.update(realDt*this.timeScale);animateWorld(this,realDt);}
+  updateCamera(realDt){
+    if(this.frogMixer&&!this.firstPersonMode)this.frogMixer.update(realDt*this.timeScale);
+    // Slow the 3D world, not the independent pointer stream or glyph overlay.
+    animateWorld(this,realDt*this.timeScale);
+  }
 
   frame(){
     // Preserve elapsed time on low-refresh devices while keeping simulation
@@ -1354,6 +1358,8 @@ class FrogWizardGame {
       this.spellVFX.update(dt);
     }
     this.updateCamera(frameDelta);
+    this.renderGlyphStroke();
+    if (this.gesturePointer !== null && this.aimPreviewDirty) this.updateFireballAimPreview();
     this.worldHudElapsed+=frameDelta;
     if(this.worldHudElapsed>=.2){this.worldHudElapsed=0;this.updateWorldReadout();}
     this.renderer.render(this.scene,this.camera);
@@ -1372,6 +1378,15 @@ class FrogWizardGame {
     this.glowTexture.dispose();
     this.spellVFX.dispose();
     if(this.firstPersonRig){this.camera.remove(this.firstPersonRig);disposeObjectTree(this.firstPersonRig);}
+    if(this.aimPreviewLine){
+      this.scene.remove(this.aimPreviewLine);
+      this.aimPreviewLine.geometry.dispose();
+      this.aimPreviewLine.material.dispose();
+    }
+    if(this.aimPreviewMarker){
+      this.scene.remove(this.aimPreviewMarker);
+      disposeObjectTree(this.aimPreviewMarker);
+    }
     this.clearGlyphDrawing();
     this.worldStreamer?.dispose();
     if(this.frogRoot)disposeObjectTree(this.frogRoot);
