@@ -11,7 +11,6 @@ Frog Wizard now runs natively in the browser on **Three.js 0.187.0** with **Vite
 - A hand-painted meadow arena with a winding dirt path, river, swaying 3D grass, wildflowers, trees, cottage, windmill, standing stones, fireflies and a floating spell core.
 - The main character is the supplied green-robed wizard, loaded from the local 2.9 MB `public/assets/new-character.glb`. The GLB contains seven meshes, one 55-joint skin, an embedded 2048×2048 base-color texture and five clips: Idle, Walk, Run, Cast and Hit. The runtime normalizes the model to 2.3 metres, grounds its pivot and enables mesh shadows. The model is served locally with the game, so it no longer depends on the previous external character host.
 - Desktop movement with WASD or arrow keys relative to camera facing; hold Shift to run. Hold the right mouse button and drag to orbit the follow camera.
-- Desktop movement with WASD or arrow keys relative to camera facing; hold Shift to run. Hold the right mouse button and drag to orbit the follow camera.
 - Touch movement on the left side and hold-to-charge spell casting on the right side.
 - Five selectable spells: use keys 1–5, the mouse wheel, or the spell buttons in the side panel.
 - Hold the cast pointer to gather power; a quick tap starts at one-third power, and a 1.1-second charge reaches full strength. Release to cast at the pointer target.
