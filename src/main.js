@@ -729,51 +729,176 @@ class FrogWizardGame {
     }
   }
 
-  launchFireball(glyphPoints = []) {
-    const rect = this.canvas.getBoundingClientRect();
-    const center = glyphScreenCenter(glyphPoints);
-    if (!center || rect.width <= 0 || rect.height <= 0) {
-      this.status('Fireball aim unavailable · draw the circle inside the view');
-      return false;
-    }
+  buildFireballAimPreview() {
+    const segmentCount = 28;
+    const positions = new Float32Array((segmentCount + 1) * 3);
+    const geometry = new THREE.BufferGeometry();
+    const attribute = new THREE.BufferAttribute(positions, 3);
+    attribute.setUsage(THREE.DynamicDrawUsage);
+    geometry.setAttribute('position', attribute);
+    const lineMaterial = new THREE.LineBasicMaterial({
+      color: '#ffb36b', transparent: true, opacity: .76,
+      depthWrite: false, toneMapped: false
+    });
+    this.aimPreviewLine = new THREE.Line(geometry, lineMaterial);
+    this.aimPreviewLine.frustumCulled = false;
+    this.aimPreviewLine.visible = false;
+    this.scene.add(this.aimPreviewLine);
 
-    // The centre of the drawn circle becomes a camera ray. Moving the glyph
-    // anywhere over the visible meadow therefore changes the actual 3D target.
-    const ndc = normalizedDeviceCoordinates(center, {
+    const marker = new THREE.Group();
+    marker.name = 'FireballAimMarker';
+    const ringMaterial = new THREE.MeshBasicMaterial({
+      color: '#ffe1a3', transparent: true, opacity: .94,
+      side: THREE.DoubleSide, depthWrite: false, toneMapped: false
+    });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(.28, .36, 40), ringMaterial);
+    marker.add(ring);
+    const centre = new THREE.Mesh(
+      new THREE.SphereGeometry(.065, 10, 8),
+      new THREE.MeshBasicMaterial({
+        color: '#ff9a4f', transparent: true, opacity: .95,
+        depthWrite: false, toneMapped: false
+      })
+    );
+    marker.add(centre);
+    marker.visible = false;
+    this.scene.add(marker);
+    this.aimPreviewMarker = marker;
+    this.aimPreviewSegments = segmentCount;
+  }
+
+  hideFireballAimPreview() {
+    if (this.aimPreviewLine) this.aimPreviewLine.visible = false;
+    if (this.aimPreviewMarker) this.aimPreviewMarker.visible = false;
+    this.aimPreviewDirty = false;
+  }
+
+  resolveFireballAim(screenPoint) {
+    const rect = this.canvas.getBoundingClientRect();
+    const maxAimDistance = FIREBALL_TRAJECTORY.speed * FIREBALL_TRAJECTORY.maxDuration * .9;
+    const ndc = normalizedDeviceCoordinates(screenPoint, {
       left: 0, top: 0, width: rect.width, height: rect.height
     });
+    if (!ndc || rect.width <= 0 || rect.height <= 0) return null;
+
     this.camera.updateMatrixWorld(true);
+    this.aimRaycaster.near = 0;
+    this.aimRaycaster.far = maxAimDistance;
     this.aimRaycaster.setFromCamera(new THREE.Vector2(ndc.x, ndc.y), this.camera);
     const ray = this.aimRaycaster.ray;
-    let aimDistance = FIREBALL_TRAJECTORY.speed * FIREBALL_TRAJECTORY.maxDuration * .88;
 
-    // When the ray points down, find where it meets the streamed terrain.
-    // Rays toward the skyline use a bounded forward point instead.
-    if (ray.direction.y < -.035) {
-      let estimate = (this.worldStreamer.getHeightAt(ray.origin.x, ray.origin.z) - ray.origin.y) / ray.direction.y;
-      if (Number.isFinite(estimate) && estimate > 0) {
-        for (let iteration = 0; iteration < 4; iteration++) {
-          const x = ray.origin.x + ray.direction.x * estimate;
-          const z = ray.origin.z + ray.direction.z * estimate;
-          estimate = (this.worldStreamer.getHeightAt(x, z) - ray.origin.y) / ray.direction.y;
+    // Limit terrain raycasts to chunks within Fireball range of the player.
+    const playerX = this.player.position.x;
+    const playerZ = this.player.position.z;
+    const nearbyTerrain = this.worldStreamer.getTerrainMeshes().filter(mesh => {
+      const parts = mesh.name.split('_');
+      if (parts.length !== 3) return true;
+      const chunkX = Number(parts[1]) * 512;
+      const chunkZ = Number(parts[2]) * 512;
+      if (!Number.isFinite(chunkX) || !Number.isFinite(chunkZ)) return true;
+      const nearestX = clamp(playerX, chunkX, chunkX + 512);
+      const nearestZ = clamp(playerZ, chunkZ, chunkZ + 512);
+      return Math.hypot(nearestX - playerX, nearestZ - playerZ) <= maxAimDistance;
+    });
+
+    // Decorative particles and the camera-mounted staff/book are excluded.
+    const targets = [
+      ...(this.meadowTerrainMeshes || []),
+      ...nearbyTerrain,
+      ...this.props.filter(prop => !prop.destroyed).map(prop => prop.group),
+      ...(this.worldStreamer.instances || []),
+      this.rockScatter?.rocks,
+      ...(this.treeTops || []).map(tree => tree.group),
+      ...this.obstacles.map(obstacle => obstacle.group).filter(Boolean)
+    ].filter(object => object?.isObject3D && object.visible !== false);
+
+    const hit = this.aimRaycaster.intersectObjects(targets, true)
+      .find(intersection => intersection.distance > .45 && intersection.distance <= maxAimDistance);
+    let aimPoint;
+    let surfaceNormal;
+
+    if (hit) {
+      aimPoint = hit.point.clone();
+      surfaceNormal = hit.face?.normal
+        ? hit.face.normal.clone().applyMatrix3(
+            new THREE.Matrix3().getNormalMatrix(hit.object.matrixWorld)
+          ).normalize()
+        : ray.direction.clone().negate();
+      if (surfaceNormal.dot(ray.direction) > 0) surfaceNormal.negate();
+    } else if (ray.direction.y < -.01) {
+      // Fallback for procedural ground when no render mesh is under the ray.
+      let distance = (this.worldStreamer.getHeightAt(ray.origin.x, ray.origin.z) - ray.origin.y) / ray.direction.y;
+      if (Number.isFinite(distance) && distance > .1) {
+        for (let iteration = 0; iteration < 7; iteration++) {
+          const x = ray.origin.x + ray.direction.x * distance;
+          const z = ray.origin.z + ray.direction.z * distance;
+          distance = (this.worldStreamer.getHeightAt(x, z) - ray.origin.y) / ray.direction.y;
         }
-        if (Number.isFinite(estimate) && estimate > 0) {
-          aimDistance = THREE.MathUtils.clamp(
-            estimate, 8,
-            FIREBALL_TRAJECTORY.speed * FIREBALL_TRAJECTORY.maxDuration * .88
-          );
-        }
+      }
+      if (Number.isFinite(distance) && distance > .1 && distance <= maxAimDistance) {
+        aimPoint = ray.origin.clone().addScaledVector(ray.direction, distance);
+        aimPoint.y = this.worldStreamer.getHeightAt(aimPoint.x, aimPoint.z);
+        surfaceNormal = new THREE.Vector3(0, 1, 0);
       }
     }
 
-    const aimPoint = ray.origin.clone().addScaledVector(ray.direction, aimDistance);
+    // A ray toward the skyline gets its own forward target, never a fixed
+    // character-facing vector. Thus screen position always changes direction.
+    if (!aimPoint) {
+      aimPoint = ray.origin.clone().addScaledVector(ray.direction, maxAimDistance);
+      surfaceNormal = ray.direction.clone().negate();
+    }
+
     const origin = this.camera.localToWorld(this.staffTipLocal.clone());
-    // Compensate gravity so the ballistic arc reaches the point under the glyph,
-    // rather than falling short of it when the screen ray intersects the ground.
     const launch = ballisticLaunchToTarget(
       origin, aimPoint, FIREBALL_TRAJECTORY.speed,
       FIREBALL_TRAJECTORY.gravity, FIREBALL_TRAJECTORY.maxDuration
     );
+    if (!launch) return null;
+    return { origin, point: aimPoint, normal: surfaceNormal, launch };
+  }
+
+  updateFireballAimPreview() {
+    this.aimPreviewDirty = false;
+    if (this.gesturePoints.length < 8 || !this.aimPreviewLine || !this.aimPreviewMarker) {
+      this.hideFireballAimPreview();
+      return;
+    }
+    const centre = glyphScreenCenter(this.gesturePoints);
+    const aim = centre && this.resolveFireballAim(centre);
+    if (!aim) {
+      this.hideFireballAimPreview();
+      return;
+    }
+
+    const attribute = this.aimPreviewLine.geometry.attributes.position;
+    for (let index = 0; index <= this.aimPreviewSegments; index++) {
+      const elapsed = aim.launch.flightTime * index / this.aimPreviewSegments;
+      const point = ballisticPositionAt(
+        aim.origin, aim.launch.direction, aim.launch.speed,
+        FIREBALL_TRAJECTORY.gravity, elapsed
+      );
+      attribute.setXYZ(index, point.x, point.y, point.z);
+    }
+    attribute.needsUpdate = true;
+    this.aimPreviewLine.geometry.computeBoundingSphere();
+    this.aimPreviewLine.visible = true;
+
+    this.aimPreviewMarker.position.copy(aim.point).addScaledVector(aim.normal, .035);
+    this.aimPreviewMarker.quaternion.setFromUnitVectors(
+      new THREE.Vector3(0, 0, 1), aim.normal
+    );
+    this.aimPreviewMarker.visible = true;
+  }
+
+  launchFireball(glyphPoints = []) {
+    const centre = glyphScreenCenter(glyphPoints);
+    const aim = centre && this.resolveFireballAim(centre);
+    if (!aim) {
+      this.status('Fireball aim unavailable · draw a closed circle over a visible target');
+      return false;
+    }
+    const { origin, launch } = aim;
     if (!launch) {
       this.status('Fireball aim unavailable · try drawing the circle again');
       return false;
