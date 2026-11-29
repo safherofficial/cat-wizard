@@ -120,18 +120,20 @@ function buildWall(game, layout, baseY) {
   const length = isFront ? 4.3 : isRear ? 10.8 : 10.75;
   const height = isFront ? 4.55 : 4.9;
   const thickness = .9;
+  const playerColliderCount = Math.ceil(length / 1.15) + 1;
+  const projectileColliderCount = Math.ceil(length / 1.35) + 1;
 
   return addPartState(game, layout, baseY, {
     height,
     blastRadius: isFront ? 2.35 : 2.8,
     fragmentSpanX: length,
     fragmentSpanZ: thickness,
-    playerColliders: Array.from({ length: Math.ceil(length / 1.15) + 1 }, (_, index, all) => {
-      const x = -length / 2 + length * index / (all.length - 1);
+    playerColliders: Array.from({ length: playerColliderCount }, (_, index) => {
+      const x = -length / 2 + length * index / (playerColliderCount - 1);
       return [x, 0, .66];
     }),
-    projectileColliders: Array.from({ length: Math.ceil(length / 1.35) + 1 }, (_, index, all) => {
-      const x = -length / 2 + length * index / (all.length - 1);
+    projectileColliders: Array.from({ length: projectileColliderCount }, (_, index) => {
+      const x = -length / 2 + length * index / (projectileColliderCount - 1);
       return [[x, 1.25, 0, 1.12], [x, 3.55, 0, 1.08]];
     }).flat()
   }, (group, masonry) => {
