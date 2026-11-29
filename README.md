@@ -8,17 +8,17 @@ Frog Wizard is a first-person fantasy playground. Only the wizard's staff and sp
 
 Frog Wizard runs natively in the browser on **Three.js 0.187.0** with **Vite 8.4.0**. Unity is not used for the game runtime or browser build.
 
-- A hand-painted meadow arena with a winding dirt path, river, swaying 3D grass, wildflowers, trees, cottage, windmill, standing stones, fireflies and a floating spell core.
-- The original rigged wizard asset remains in `public/assets/new-character.glb` for the third-person model path, but the current first-person mode does not download or animate it. The POV uses a lightweight staff-and-spellbook viewmodel attached directly to the camera.
-- Desktop first-person movement with WASD or arrow keys relative to camera facing; hold Shift to run. Hold the right mouse button and drag to look around.
-- Touch movement on the left side; draw the Fireball circle with one finger on the right side.
-- Fireball is the only active spell. Hold the left mouse button, draw a complete closed circle around the intended target on screen, then release to cast at the fitted glyph centre. A live target marker and ballistic arc preview show where the spell will travel. The pointer stroke is rendered at display speed while only the 3D scene slows down. A short click, straight line or incomplete circle is rejected.
-- Fireball launches from the staff toward the nearest visible surface under the glyph-centre camera ray. Gravity compensation keeps the projectile on that target; swept collisions stop it at the first prop, tree, rock, landmark or ground impact.
-- World time slows to 15% during glyph drawing and eases back over 250 ms after release or cancellation.
-- Fireball has layered procedural flames, embers, a moving particle trail and an impact burst. VFX textures are generated locally at runtime; no paid assets or remote effect services are required.
-- A large storybook medieval castle beyond the river, built from 11 independently destructible sections: four towers, curtain walls, a gatehouse and a central keep. Fireballs can breach individual sections; stone chunks burst outward when a section collapses.
-- Destructible crates, barrels, vases and stone props with knockback, fire damage and debris.
-- No combat enemies: the meadow is a free-play destruction playground with 23 breakable targets across the clearing and castle.
+- A first-person mountain overlook above a broad valley, with a descending green basin, rocky ridges, scattered woodland and a distant storybook castle.
+- Two visible armies face one another below the wizard: 22 allied soldiers (infantry, spearmen and archers) against 32 defenders protecting the fortress.
+- Four destructible defensive assets reinforce the enemy line: two archer towers, a field ballista and a reinforced barricade. Their remaining defensive value is tracked live.
+- The castle remains an 11-section destructible landmark: four towers, curtain walls, a gatehouse and a central keep. Fireballs can damage and collapse individual sections.
+- The mission is deliberately constrained to **three valid Fireball casts**. A short click, straight line or incomplete circle is rejected and does not spend a charge. A completed glyph launches the Fireball and consumes one charge, even if it misses.
+- Fireball casualties are resolved from each living soldier's world position and the actual impact point. The blast can eliminate both enemy and allied troops; direct hits and tightly packed formations are dangerous, so friendly fire matters.
+- The siege succeeds only after at least **13 of the original 32 defenders** have been eliminated and the surviving allied force is numerically stronger than the remaining defenders plus surviving defensive-structure value. Otherwise the assault is repulsed.
+- When the third projectile has resolved, the battle verdict appears. Surviving allied troops advance toward the castle after a victory or retreat toward the overlook after a defeat.
+- Desktop movement uses WASD or arrow keys relative to camera facing; hold Shift to run. Hold the right mouse button and drag to look around. Touch movement is on the left; draw the Fireball circle with one finger on the right.
+- The Fireball glyph is drawn by holding the left mouse button, tracing a complete closed circle around the target, then releasing. A live target marker and ballistic trajectory preview show the projected impact. The pointer stroke remains at display speed while the 3D scene slows to 15%; time eases back over 250 ms after release or cancellation.
+- Fireball has layered procedural flames, embers, a moving particle trail and impact burst. VFX textures are generated locally at runtime; no paid assets or remote effect services are required.
 - Responsive browser HUD and fullscreen mode.
 
 ## Main character source and runtime asset
