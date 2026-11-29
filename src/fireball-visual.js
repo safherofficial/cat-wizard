@@ -1,8 +1,6 @@
 
 const FIREBALL_VOLUME_VERTEX = `
-in vec3 position;
-uniform mat4 modelViewMatrix;
-uniform mat4 projectionMatrix;
+// Three.js ShaderMaterial provides position, modelViewMatrix and projectionMatrix.
 uniform vec3 uCameraLocal;
 out vec3 vLocalPosition;
 flat out vec3 vCameraLocal;
@@ -16,6 +14,7 @@ void main() {
 
 const FIREBALL_VOLUME_FRAGMENT = `
 precision highp float;
+precision highp int;
 
 uniform float uTime;
 uniform float uIntensity;
