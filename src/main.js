@@ -974,7 +974,7 @@ class FrogWizardGame {
 
     const orb = createFireballVisual(THREE, this.glowTexture);
     // Larger visual envelope keeps the projectile readable across the siege valley.
-    orb.scale.setScalar(1.28);
+    orb.scale.setScalar(1.62);
     orb.position.copy(origin);
     orb.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), direction);
     this.scene.add(orb);
