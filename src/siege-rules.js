@@ -1,11 +1,11 @@
 export const SIEGE_RULES = Object.freeze({
   maxCasts: 3,
-  initialAttackers: 22,
-  initialDefenders: 32,
+  initialAttackers: 160,
+  initialDefenders: 320,
   minimumEnemyCasualtyRatio: 0.4,
-  blastRadius: 3.8,
-  maxAimDistance: 150,
-  initialDefenseValue: 9
+  blastRadius: 13.2,
+  maxAimDistance: 170,
+  initialDefenseValue: 27
 });
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -24,7 +24,8 @@ export function applySiegeBlast(siege, point, radius = SIEGE_RULES.blastRadius, 
   }
 
   const killed = [];
-  for (const unit of [...siege.attackers, ...siege.defenders]) {
+  const units = Array.isArray(siege.units) ? siege.units : [...siege.attackers, ...siege.defenders];
+  for (const unit of units) {
     if (!unit.alive) continue;
     const position = unit.group?.position || unit.position;
     if (!position) continue;
@@ -60,7 +61,8 @@ export function remainingDefenseValue(defenseAssets = []) {
 
 /**
  * A siege can only be judged once all three valid Fireballs have resolved.
- * Victory requires both a minimum casualty threshold and a strict power lead.
+ * The smaller blue force must inflict severe casualties and overcome the
+ * intact enemy fortifications before it can win.
  */
 export function evaluateSiege(siege, castsUsed) {
   if (!siege || !Array.isArray(siege.attackers) || !Array.isArray(siege.defenders)) {

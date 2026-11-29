@@ -9,10 +9,10 @@ export const WORLD_CHUNK_SEGMENTS = 96;
 export const WORLD_ACTIVE_CHUNK_RADIUS = 2;
 
 const LEGACY_MEADOW_GAP = Object.freeze({
-  minX: -230,
-  maxX: 230,
-  minZ: -300,
-  maxZ: 85
+  minX: -300,
+  maxX: 300,
+  minZ: -340,
+  maxZ: 65
 });
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));

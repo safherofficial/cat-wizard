@@ -15,7 +15,12 @@ import { createFireballCinematicState, createFireballCinematicOverlay, beginFire
 import { FIREBALL_BURN, advanceFireBurnState, createFireBurnState, findFireSpreadTarget, isFireballCombustible } from './fireball-mechanics.js';
 import { cameraRelativeMovement } from './camera-controls.js';
 import { disableSkinnedMeshFrustumCulling, forceOpaqueCharacterMaterials } from './character-rendering.js';
-import { replaceSiegeTroopsWithSoldierModel } from './siege-soldiers.js';
+import {
+  replaceSiegeTroopsWithSoldierModel,
+  syncSiegeCrowdUnits,
+  hideSiegeCrowdUnit,
+  materializeSiegeSoldierForDeath
+} from './siege-soldiers.js';
 import { createSiegeRagdoll, stepSiegeRagdoll } from './siege-ragdoll.js';
 import { createSiegeSoldierFragments } from './siege-dismember.js';
 import { WorldStreamer, WORLD_RADIUS_METERS } from './world-stream.js';
@@ -137,7 +142,7 @@ class FrogWizardGame {
     this.worldStreamer = new WorldStreamer(this.scene);
     const streamedHeightAt = this.worldStreamer.getHeightAt.bind(this.worldStreamer);
     this.worldStreamer.getHeightAt = (x, z) => (
-      x >= -220 && x <= 220 && z >= -280 && z <= 65
+      x >= -300 && x <= 300 && z >= -340 && z <= 65
         ? siegeTerrainHeightAt(x, z)
         : streamedHeightAt(x, z)
     );
@@ -203,9 +208,14 @@ class FrogWizardGame {
         try {
           const source = gltf.scene || gltf.scenes?.[0];
           if (!source) throw new Error('The soldier GLB has no usable scene.');
-          this.siegeSoldierModelCount = replaceSiegeTroopsWithSoldierModel(
-            THREE, source, this.siege.attackers, this.siege.defenders
-          ).total;
+          const crowd = replaceSiegeTroopsWithSoldierModel(
+            THREE, source, this.siege.attackers, this.siege.defenders,
+            this.siege.fallbackCrowd
+          );
+          this.siegeSoldierModelCount = crowd.total;
+          this.siegeSoldierDetailedCount = crowd.detailed;
+          this.siegeSoldierInstancedCount = crowd.instanced;
+          this.siege.fallbackCrowd = null;
           this.siegeSoldierModelState = 'ready';
         } catch (error) {
           this.siegeSoldierModelState = 'failed';
@@ -1052,7 +1062,7 @@ class FrogWizardGame {
       ...(this.meadowTerrainMeshes || []),
       ...nearbyTerrain,
       ...this.props.filter(prop => !prop.destroyed).map(prop => prop.group),
-      ...(this.siege ? [...this.siege.attackers, ...this.siege.defenders]
+      ...(this.siege ? this.siege.units
         .filter(unit => unit.alive).map(unit => unit.group) : [])
     ].filter(object => object?.isObject3D && object.visible !== false);
     const meshHit = this.aimRaycaster.intersectObjects(targets, true)
@@ -1257,7 +1267,7 @@ class FrogWizardGame {
       });
     }
     if (this.siege) {
-      for (const unit of [...this.siege.attackers, ...this.siege.defenders]) {
+      for (const unit of this.siege.units) {
         if (!unit.alive) continue;
         colliders.push({
           center: { x: unit.group.position.x, y: unit.group.position.y + .86, z: unit.group.position.z },
@@ -1360,6 +1370,10 @@ class FrogWizardGame {
       const killed = applySiegeBlast(this.siege, point, blastRadius, directTarget);
       killed.forEach(unit => {
         const color = unit.faction === 'defender' ? '#f07848' : '#f2d18a';
+        // Crowd LOD soldiers become a real rig at the instant they die, so
+        // every casualty retains the same damage-scaled Fireball death effect.
+        hideSiegeCrowdUnit(unit);
+        materializeSiegeSoldierForDeath(unit);
         const dismemberment = createSiegeSoldierFragments(THREE, unit, unit.lastBlastDamage, point);
         if (dismemberment?.fragments?.length) {
           dismemberment.fragments.forEach(fragment => {
@@ -1905,6 +1919,10 @@ class FrogWizardGame {
       ragdoll.fadeMaterials.length = 0;
     }
     if (ragdoll?.jointStates) ragdoll.jointStates.length = 0;
+    if (unit.ownsVisualResources && unit.visual) {
+      disposeObjectTree(unit.visual);
+      unit.visual = null;
+    }
     unit.group.parent?.remove(unit.group);
     unit.group.visible = false;
     unit.removed = true;
@@ -1913,7 +1931,8 @@ class FrogWizardGame {
   updateSiege(dt) {
     if (!this.siege) return;
     const moving = Boolean(this.siege.outcome);
-    for (const unit of [...this.siege.attackers, ...this.siege.defenders]) {
+    const siegeUnits = this.siege.units || [...this.siege.attackers, ...this.siege.defenders];
+    for (const unit of siegeUnits) {
       if (!unit.alive) {
         if (unit.ragdoll && !unit.ragdoll.removed) {
           const ragdollState = stepSiegeRagdoll(unit, unit.ragdoll, dt, siegeTerrainHeightAt);
@@ -1924,8 +1943,16 @@ class FrogWizardGame {
         }
         continue;
       }
-      if (!unit.visual) continue;
       const phase = unit.animationPhase || 0;
+      if (!unit.visual) {
+        // Mass-rank LOD uses tiny transform-level motion without a skeleton
+        // mixer, keeping hundreds of soldiers alive at a negligible CPU cost.
+        const motion = this.worldTime * (moving ? 8.5 : 2.4) + phase;
+        unit.group.position.y = (unit.initialY ?? siegeTerrainHeightAt(unit.group.position.x, unit.group.position.z)) +
+          Math.sin(motion) * (moving ? 0.012 : 0.006);
+        unit.group.rotation.z = Math.sin(motion * 0.5) * (moving ? 0.008 : 0.004);
+        continue;
+      }
       const frequency = moving ? 8.5 : 2.4;
       const amount = moving ? 0.032 : 0.012;
       const motion = this.worldTime * frequency + phase;
@@ -1934,7 +1961,10 @@ class FrogWizardGame {
       unit.visual.rotation.z = Math.sin(motion * 0.5) * (moving ? 0.018 : 0.006);
     }
 
-    if (!this.siege.outcome) return;
+    if (!this.siege.outcome) {
+      syncSiegeCrowdUnits(siegeUnits);
+      return;
+    }
     const targetZ = this.siege.outcome.victory ? this.siege.assaultTargetZ : this.siege.retreatTargetZ;
     for (const unit of this.siege.attackers) {
       if (!unit.alive) continue;
@@ -1945,6 +1975,7 @@ class FrogWizardGame {
         unit.group.rotation.y = delta < 0 ? 0 : Math.PI;
       }
     }
+    syncSiegeCrowdUnits(siegeUnits);
   }
 
   updateCamera(realDt){
@@ -2062,8 +2093,10 @@ function boot(){
         outcome: game.siege.outcome,
         soldierModelState: game.siegeSoldierModelState || 'not-started',
         soldierModels: game.siegeSoldierModelCount || 0,
-        blueSoldiers: game.siege.attackers.filter(unit => unit.modelFaction === 'attacker').length,
-        redSoldiers: game.siege.defenders.filter(unit => unit.modelFaction === 'defender').length
+        soldierDetailedModels: game.siegeSoldierDetailedCount || 0,
+        soldierInstancedModels: game.siegeSoldierInstancedCount || 0,
+        blueSoldiers: game.siege.attackers.length,
+        redSoldiers: game.siege.defenders.length
       } : null,
       loading: game.modelLoadState,
       world: {
