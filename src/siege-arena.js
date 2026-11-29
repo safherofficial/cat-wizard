@@ -9,7 +9,7 @@ const smoothstep = (a, b, value) => {
 
 export function siegeTerrainHeightAt(x, z) {
   if (!Number.isFinite(x) || !Number.isFinite(z)) return 0;
-  const centralSlope = 38 * smoothstep(-82, 20, z) *
+  const centralSlope = 52 * smoothstep(-82, 20, z) *
     (1 - 0.26 * smoothstep(25, 100, Math.abs(x)));
   const sideRidges = 26 * smoothstep(54, 145, Math.abs(x)) *
     (0.72 + 0.28 * smoothstep(-255, -130, z));
@@ -334,7 +334,7 @@ function buildBallista(game) {
     'field-ballista',
     'Field ballista',
     3,
-    0, -54.7, 2.4, 1.65, 2.25,
+    0, -89.5, 2.4, 1.65, 2.25,
     (group, mats) => {
       const bed = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.38, 1.5), mats.wood);
       bed.position.y = 0.92;
@@ -369,7 +369,7 @@ function buildReinforcedGate(game) {
     'reinforced-barricade',
     'Reinforced barricade',
     2,
-    0, -62.2, 2.7, 1.65, 5.6,
+    0, -96, 2.7, 1.65, 5.6,
     (group, mats) => {
       for (let index = 0; index < 7; index++) {
         const log = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.2, 10.5, 7), mats.wood);
@@ -432,25 +432,25 @@ export function buildSiegeArena(game) {
     [-28, -82, 2.8], [31, -88, 3.1], [-61, -124, 4.8], [62, -133, 4.5]
   ]) addRock(game.scene, x, z, scale);
 
-  addBanner(game.scene, -4.5, -25, '#587a5b', 'ALLIED STANDARD');
-  addBanner(game.scene, 4.5, -42, '#8a4440', 'DEFENDER STANDARD');
+  addBanner(game.scene, -4.5, -48, '#587a5b', 'ALLIED STANDARD');
+  addBanner(game.scene, 4.5, -76, '#8a4440', 'DEFENDER STANDARD');
 
   const attackers = [];
   const defenders = [];
   const alliedMats = createTroopMaterials('attacker');
   const enemyMats = createTroopMaterials('defender');
 
-  attackers.push(...formation(game, 'attacker', 'infantry', 12, 4, -2.2, -27, 1.35, 1.35, alliedMats, 0));
-  attackers.push(...formation(game, 'attacker', 'spearman', 6, 3, 7.5, -30, 1.35, 1.45, alliedMats, 12));
-  attackers.push(...formation(game, 'attacker', 'archer', 4, 2, -10.0, -32, 1.35, 1.5, alliedMats, 18));
+  attackers.push(...formation(game, 'attacker', 'infantry', 12, 4, -2.2, -50, 1.35, 1.35, alliedMats, 0));
+  attackers.push(...formation(game, 'attacker', 'spearman', 6, 3, 7.5, -53, 1.35, 1.45, alliedMats, 12));
+  attackers.push(...formation(game, 'attacker', 'archer', 4, 2, -10.0, -54, 1.35, 1.5, alliedMats, 18));
 
-  defenders.push(...formation(game, 'defender', 'infantry', 18, 6, 0, -44, 1.8, 1.6, enemyMats, 0));
-  defenders.push(...formation(game, 'defender', 'spearman', 6, 3, -12.0, -48, 1.35, 1.55, enemyMats, 18));
-  defenders.push(...formation(game, 'defender', 'archer', 8, 4, 12.5, -48, 1.45, 1.55, enemyMats, 24));
+  defenders.push(...formation(game, 'defender', 'infantry', 18, 6, 0, -75, 1.8, 1.6, enemyMats, 0));
+  defenders.push(...formation(game, 'defender', 'spearman', 6, 3, -12.0, -79, 1.35, 1.55, enemyMats, 18));
+  defenders.push(...formation(game, 'defender', 'archer', 8, 4, 12.5, -81, 1.45, 1.55, enemyMats, 24));
 
   const defenseAssets = [
-    buildArcherTower(game, -18.2, -43.5, 'left'),
-    buildArcherTower(game, 18.2, -43.5, 'right'),
+    buildArcherTower(game, -18.2, -75.5, 'left'),
+    buildArcherTower(game, 18.2, -75.5, 'right'),
     buildBallista(game),
     buildReinforcedGate(game)
   ];
