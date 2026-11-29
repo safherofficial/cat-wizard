@@ -123,4 +123,31 @@ test('Idle has a clearly relaxed shoulder/upper-arm pose on both sides', () => {
         maxDeviation.toFixed(1) + ' degrees)'
     );
   }
+
+  const staffIndex = nodes.findIndex(node => /^staff(?:\\.|$)/i.test(node.name || ''));
+  const parentMap = new Map();
+  nodes.forEach((node, parentIndex) => {
+    for (const childIndex of node.children || []) parentMap.set(childIndex, parentIndex);
+  });
+  const staffParentName = nodes[parentMap.get(staffIndex)]?.name || '';
+  const staffSide = staffParentName.match(/^hand\\.([LR])$/i)?.[1];
+  assert.ok(staffSide, 'Staff must be attached directly to a hand joint');
+
+  const forearmName = 'forearm.' + staffSide;
+  const forearmIndex = nodes.findIndex(node => node.name === forearmName);
+  assert.ok(forearmIndex >= 0, forearmName + ' joint must exist');
+  const elbowChannel = idle.channels.find(item =>
+    item.target.node === forearmIndex && item.target.path === 'rotation'
+  );
+  assert.ok(elbowChannel, forearmName + ' must have an Idle elbow-bend track');
+  const elbowRotations = readFloatAccessor(glb, idle.samplers[elbowChannel.sampler].output);
+  const elbowRest = nodes[forearmIndex].rotation || [0, 0, 0, 1];
+  const elbowDeviation = Math.max(...elbowRotations.map(rotation =>
+    quaternionAngleDegrees(rotation, elbowRest)
+  ));
+  assert.ok(
+    elbowDeviation > 30,
+    forearmName + ' must bend the staff arm in Idle (got ' +
+      elbowDeviation.toFixed(1) + ' degrees)'
+  );
 });
