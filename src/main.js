@@ -208,7 +208,7 @@ class FrogWizardGame {
       const title = document.getElementById('loading-title');
       const caption = document.getElementById('loading-caption');
       if (title) title.textContent = 'Spellbook and staff ready';
-      if (caption) caption.textContent = 'Preparing the enchanted meadow';
+      if (caption) caption.textContent = 'Preparing the valley battlefield';
       this.setLoadingProgress(100);
     } else {
       this.loadMainCharacterModel();
@@ -1661,6 +1661,7 @@ function boot(){
   window.addEventListener('beforeunload',()=>game.dispose(),{once:true});
   document.getElementById('fullscreen-button').addEventListener('click',()=>{const el=document.getElementById('game-shell');if(!document.fullscreenElement)el.requestFullscreen?.();else document.exitFullscreen?.();});
   document.getElementById('loading-retry').addEventListener('click',()=>game.loadMainCharacterModel());
+  document.getElementById('siege-restart')?.addEventListener('click',()=>window.location.reload());
 }
 boot();
 
