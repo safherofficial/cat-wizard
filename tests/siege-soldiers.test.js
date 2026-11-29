@@ -8,6 +8,7 @@ import {
   applyFactionArmorAccent,
   buildFallbackSiegeCrowd,
   hideSiegeCrowdUnit,
+  hideSiegeCrowdUnits,
   materializeSiegeSoldierForDeath,
   replaceSiegeTroopsWithSoldierModel,
   syncSiegeCrowdUnits
@@ -198,6 +199,33 @@ function disposeTree(root) {
     }
   });
 }
+
+test('multiple Fireball casualties hide crowd instances in one batched buffer update', () => {
+  const scene = new THREE.Scene();
+  const units = makeCrowdUnits(scene, 2, 'defender', -10);
+  const fallback = buildFallbackSiegeCrowd(THREE, scene, [], units);
+  const redBodies = fallback.getObjectByName('SiegeFallbackBodiesRed');
+  assert.ok(redBodies?.isInstancedMesh);
+
+  assert.equal(hideSiegeCrowdUnits(units), 2);
+  assert.ok(units.every(unit => unit.crowdHidden));
+
+  const hidden = new THREE.Matrix4();
+  for (let index = 0; index < units.length; index++) {
+    redBodies.getMatrixAt(index, hidden);
+    assert.deepEqual(
+      [hidden.elements[0], hidden.elements[5], hidden.elements[10]],
+      [0, 0, 0]
+    );
+  }
+
+  fallback.traverse(node => {
+    if (!node.isInstancedMesh) return;
+    node.geometry?.dispose();
+    const materials = Array.isArray(node.material) ? node.material : [node.material];
+    materials.forEach(material => material?.dispose?.());
+  });
+});
 
 test('mass armies use instanced crowd LOD and materialize the same Fireball death rig', () => {
   const scene = new THREE.Scene();
