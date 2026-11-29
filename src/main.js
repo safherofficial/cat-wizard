@@ -1962,6 +1962,7 @@ class FrogWizardGame {
     if (!this.siege) return;
     const moving = Boolean(this.siege.outcome);
     const siegeUnits = this.siege.units || [...this.siege.attackers, ...this.siege.defenders];
+
     for (const unit of siegeUnits) {
       if (!unit.alive) {
         if (unit.ragdoll && !unit.ragdoll.removed) {
@@ -1973,29 +1974,24 @@ class FrogWizardGame {
         }
         continue;
       }
-      const phase = unit.animationPhase || 0;
-      if (!unit.visual) {
-        // Instanced rank LOD uses tiny transform-level motion without a skeleton
-        // mixer, keeping thousands of soldiers alive at a low CPU cost.
-        const motion = this.worldTime * (moving ? 8.5 : 2.4) + phase;
-        unit.group.position.y = (unit.initialY ?? siegeTerrainHeightAt(unit.group.position.x, unit.group.position.z)) +
-          Math.sin(motion) * (moving ? 0.012 : 0.006);
-        unit.group.rotation.z = Math.sin(motion * 0.5) * (moving ? 0.008 : 0.004);
-        continue;
-      }
+
+      // Keep the detailed close-up soldiers animated. Distant instanced ranks
+      // stay at their baked transforms, avoiding thousands of matrix uploads
+      // every frame while the armies are holding their lines.
+      if (!unit.visual) continue;
       const frequency = moving ? 8.5 : 2.4;
       const amount = moving ? 0.032 : 0.012;
-      const motion = this.worldTime * frequency + phase;
+      const motion = this.worldTime * frequency + (unit.animationPhase || 0);
       const pivotHeight = unit.visual.userData?.siegePivotHeight ?? 0;
       unit.visual.position.y = pivotHeight + Math.sin(motion) * amount;
       unit.visual.rotation.z = Math.sin(motion * 0.5) * (moving ? 0.018 : 0.006);
     }
 
-    if (!this.siege.outcome) {
-      syncSiegeCrowdUnits(siegeUnits);
-      return;
-    }
-    const targetZ = this.siege.outcome.victory ? this.siege.assaultTargetZ : this.siege.retreatTargetZ;
+    if (!moving) return;
+
+    const targetZ = this.siege.outcome.victory
+      ? this.siege.assaultTargetZ
+      : this.siege.retreatTargetZ;
     for (const unit of this.siege.attackers) {
       if (!unit.alive) continue;
       const delta = targetZ - unit.group.position.z;
@@ -2005,7 +2001,9 @@ class FrogWizardGame {
         unit.group.rotation.y = delta < 0 ? 0 : Math.PI;
       }
     }
-    syncSiegeCrowdUnits(siegeUnits);
+
+    // Only the allied group advances after the siege result.
+    syncSiegeCrowdUnits(this.siege.attackers);
   }
 
   updateCamera(realDt){
