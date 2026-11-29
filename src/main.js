@@ -591,6 +591,9 @@ class FrogWizardGame {
     if (this.gesturePointer !== null || !event) return false;
     this.gesturePointer = event.pointerId;
     this.gesturePoints = [];
+    this.glyphStrokeDirty = false;
+    this.aimPreviewDirty = false;
+    this.hideFireballAimPreview();
     this.clearGlyphDrawing();
     this.appendGlyphPointerSamples(event, true);
     this.timeScale = 0.15;
@@ -621,44 +624,63 @@ class FrogWizardGame {
         y: clamp(sample.clientY - rect.top, 0, rect.height)
       };
       const previous = this.gesturePoints.at(-1);
-      const minDistance = forceFinal && index === samples.length - 1 ? 0.25 : 1.2;
+      const minDistance = forceFinal && index === samples.length - 1 ? 0.12 : 0.55;
       if (previous && Math.hypot(point.x - previous.x, point.y - previous.y) < minDistance) continue;
       this.gesturePoints.push(point);
-      if (previous) this.drawGlyphSegment(previous, point);
       appended++;
+    }
+    if (appended > 0) {
+      this.glyphStrokeDirty = true;
+      this.aimPreviewDirty = true;
     }
     return appended;
   }
 
-  drawGlyphSegment(start, end) {
+  renderGlyphStroke() {
+    if (!this.glyphStrokeDirty || !this.gestureContext || !this.gestureCanvas) return;
     const context = this.gestureContext;
-    if (!context) return;
+    const points = this.gesturePoints;
+    const ratio = this.gestureCanvasRatio || 1;
+    context.clearRect(0, 0, this.gestureCanvas.width / ratio, this.gestureCanvas.height / ratio);
+    this.glyphStrokeDirty = false;
+    if (points.length < 2) return;
+
+    // Draw once per display frame, not once per coalesced pointer sample.
+    // The overlay is independent from the slowed 3D simulation.
     context.save();
     context.globalCompositeOperation = 'lighter';
     context.lineCap = 'round';
     context.lineJoin = 'round';
     context.beginPath();
-    context.moveTo(start.x, start.y);
-    context.lineTo(end.x, end.y);
-    context.strokeStyle = 'rgba(255, 119, 48, 0.24)';
-    context.lineWidth = 13;
-    context.shadowColor = 'rgba(255, 91, 28, 0.95)';
-    context.shadowBlur = 20;
+    context.moveTo(points[0].x, points[0].y);
+    for (let index = 1; index < points.length - 1; index++) {
+      const current = points[index];
+      const next = points[index + 1];
+      const midX = (current.x + next.x) * 0.5;
+      const midY = (current.y + next.y) * 0.5;
+      context.quadraticCurveTo(current.x, current.y, midX, midY);
+    }
+    const last = points.at(-1);
+    context.lineTo(last.x, last.y);
+
+    context.strokeStyle = 'rgba(255, 112, 48, 0.26)';
+    context.lineWidth = 10;
+    context.shadowColor = 'rgba(255, 91, 28, 0.82)';
+    context.shadowBlur = 8;
     context.stroke();
-    context.beginPath();
-    context.moveTo(start.x, start.y);
-    context.lineTo(end.x, end.y);
-    context.strokeStyle = 'rgba(255, 238, 190, 0.96)';
-    context.lineWidth = 2.8;
-    context.shadowColor = 'rgba(255, 189, 98, 0.95)';
-    context.shadowBlur = 9;
+
+    context.shadowBlur = 3;
+    context.strokeStyle = 'rgba(255, 245, 220, 0.98)';
+    context.lineWidth = 2.35;
     context.stroke();
     context.restore();
   }
 
   clearGlyphDrawing() {
     if (!this.gestureContext || !this.gestureCanvas) return;
-    this.gestureContext.clearRect(0, 0, this.gestureCanvas.width, this.gestureCanvas.height);
+    const ratio = this.gestureCanvasRatio || 1;
+    this.gestureContext.clearRect(0, 0, this.gestureCanvas.width / ratio, this.gestureCanvas.height / ratio);
+    this.glyphStrokeDirty = false;
   }
 
   completeGlyphDrawing(event) {
@@ -671,6 +693,7 @@ class FrogWizardGame {
     this.restore = { from: this.timeScale, elapsed: 0, duration: 0.25 };
     if (validFireballGlyph) this.launchFireball(this.gesturePoints);
     else this.status('Glyph not recognised · draw and close the Fireball circle');
+    this.hideFireballAimPreview();
     this.gesturePoints = [];
     window.setTimeout(() => this.clearGlyphDrawing(), 220);
     return validFireballGlyph;
@@ -682,6 +705,7 @@ class FrogWizardGame {
     this.gesturePoints = [];
     this.canvas.classList.remove('drawing-spell');
     this.clearGlyphDrawing();
+    this.hideFireballAimPreview();
     this.timeScale = 1;
     this.restore = null;
     this.status(reason === 'focus lost' ? 'Glyph cancelled · focus lost' : 'Glyph cancelled');
@@ -697,9 +721,11 @@ class FrogWizardGame {
     this.renderer.setSize(width, height, false);
     if (this.gestureCanvas && this.gestureContext) {
       const ratio = Math.min(window.devicePixelRatio || 1, 2);
+      this.gestureCanvasRatio = ratio;
       this.gestureCanvas.width = Math.round(width * ratio);
       this.gestureCanvas.height = Math.round(height * ratio);
       this.gestureContext.setTransform(ratio, 0, 0, ratio, 0, 0);
+      this.glyphStrokeDirty = this.gesturePoints.length > 1;
     }
   }
 
