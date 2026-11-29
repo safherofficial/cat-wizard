@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { SIEGE_RULES } from './siege-rules.js';
 import { buildFallbackSiegeCrowd } from './siege-soldiers.js';
-import { createMassSiegeArmy } from './siege-mass-army.js';
 
 export const SIEGE_CAMERA_FOV = 68;
 export const SIEGE_CAMERA_PITCH = 0.94;
@@ -246,7 +245,7 @@ function addDefenseAsset(game, id, label, value, x, z, height, hp, radius, build
     burnVisuals: [],
     destroyed: false,
     collisionEntries: [],
-    physicsBounds: { minX: -62, maxX: 62, minZ: -108, maxZ: -64 }
+    physicsBounds: { minX: -58, maxX: 58, minZ: -130, maxZ: -78 }
   };
 
   const collider = {
@@ -463,12 +462,13 @@ export function buildSiegeArena(game) {
   ]) addRock(game.scene, x, z, scale);
 
   addBanner(game.scene, -34, -49, '#2879e8', 'ALLIED STANDARD');
-  addBanner(game.scene, -157, -88, '#e44642', 'DEFENDER STANDARD');
+  addBanner(game.scene, -56, -105, '#e44642', 'DEFENDER STANDARD');
 
   const attackers = [];
+  const defenders = [];
 
-  // The allied force remains fully simulated. The million-red army is stored
-  // as compact grid data and rendered through one low-poly GPU instanced mesh.
+  // The blue force remains 160 soldiers. Three red battalions of 1,000
+  // infantry, spearmen and archers field 3,000 individually targetable units.
   attackers.push(...formation(game, 'attacker', 'infantry', 40, 10, -18, -50, 1.55, 1.38, 0));
   attackers.push(...formation(game, 'attacker', 'infantry', 40, 10, 18, -50, 1.55, 1.38, 40));
   attackers.push(...formation(game, 'attacker', 'spearman', 20, 5, -20, -59, 1.5, 1.38, 80));
@@ -476,25 +476,32 @@ export function buildSiegeArena(game) {
   attackers.push(...formation(game, 'attacker', 'archer', 20, 5, -20, -66, 1.55, 1.42, 120));
   attackers.push(...formation(game, 'attacker', 'archer', 20, 5, 20, -66, 1.55, 1.42, 140));
 
-  const defenders = createMassSiegeArmy(THREE, game.scene, {
-    count: SIEGE_RULES.initialDefenders,
-    terrainHeightAt: siegeTerrainHeightAt
-  });
+  const redBattalions = [
+    { role: 'infantry', x: -28 },
+    { role: 'spearman', x: 0 },
+    { role: 'archer', x: 28 }
+  ];
+  let defenderStartIndex = 0;
+  for (const battalion of redBattalions) {
+    defenders.push(...formation(
+      game, 'defender', battalion.role, 1_000, 25,
+      battalion.x, -102, 1.0, 0.9, defenderStartIndex
+    ));
+    defenderStartIndex += 1_000;
+  }
 
-  // Fortifications sit outside the mass formation so the army remains readable.
+  // Defences protect the flanks without overlapping the wider three-battalion line.
   const defenseAssets = [
-    buildArcherTower(game, -162, -94, 'left'),
-    buildArcherTower(game, 162, -94, 'right'),
-    buildBallista(game, -162, -271),
-    buildReinforcedGate(game, 162, -271)
+    buildArcherTower(game, -48, -94, 'left'),
+    buildArcherTower(game, 48, -94, 'right'),
+    buildBallista(game, -48, -121),
+    buildReinforcedGate(game, 48, -121)
   ];
 
   game.siege = {
     attackers,
     defenders,
-    massDefenders: defenders,
-    // Only the 160 allied actors need per-frame transforms or ragdoll updates.
-    units: attackers,
+    units: [...attackers, ...defenders],
     defenseAssets,
     phase: 'observation',
     outcome: null,
@@ -502,7 +509,9 @@ export function buildSiegeArena(game) {
     retreatTargetZ: 16,
     resultAge: 0
   };
-  game.siege.fallbackCrowd = buildFallbackSiegeCrowd(THREE, game.scene, attackers, []);
+  game.siege.fallbackCrowd = buildFallbackSiegeCrowd(
+    THREE, game.scene, attackers, defenders
+  );
 
   return {
     terrain,

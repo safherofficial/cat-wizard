@@ -382,22 +382,35 @@ export function syncSiegeCrowdUnits(units = []) {
   }
   for (const mesh of dirty) mesh.instanceMatrix.needsUpdate = true;
 }
-
-/** Hide a crowd LOD instance when its logical soldier becomes a casualty. */
-export function hideSiegeCrowdUnit(unit) {
-  if (!unit) return false;
-  const refs = [...(unit.crowdInstances || [])];
-  if (unit.crowdShadow) refs.push(unit.crowdShadow);
-  if (!refs.length) return false;
+/** Hide multiple crowd LOD instances and upload each changed instance buffer once. */
+export function hideSiegeCrowdUnits(units = []) {
   const hidden = new THREE.Matrix4().makeScale(0, 0, 0);
   const dirty = new Set();
-  for (const ref of refs) {
-    ref.mesh.setMatrixAt(ref.index, hidden);
-    dirty.add(ref.mesh);
+  let hiddenUnits = 0;
+
+  for (const unit of units) {
+    if (!unit) continue;
+    const refs = [...(unit.crowdInstances || [])];
+    if (unit.crowdShadow) refs.push(unit.crowdShadow);
+    if (!refs.length) {
+      unit.crowdHidden = true;
+      continue;
+    }
+    for (const ref of refs) {
+      ref.mesh.setMatrixAt(ref.index, hidden);
+      dirty.add(ref.mesh);
+    }
+    unit.crowdHidden = true;
+    hiddenUnits++;
   }
+
   for (const mesh of dirty) mesh.instanceMatrix.needsUpdate = true;
-  unit.crowdHidden = true;
-  return true;
+  return hiddenUnits;
+}
+
+/** Hide one crowd LOD instance when its logical soldier becomes a casualty. */
+export function hideSiegeCrowdUnit(unit) {
+  return hideSiegeCrowdUnits(unit ? [unit] : []) > 0;
 }
 
 /** Materialize the high-detail rig only at the instant a crowd soldier dies. */

@@ -18,7 +18,7 @@ import { disableSkinnedMeshFrustumCulling, forceOpaqueCharacterMaterials } from 
 import {
   replaceSiegeTroopsWithSoldierModel,
   syncSiegeCrowdUnits,
-  hideSiegeCrowdUnit,
+  hideSiegeCrowdUnits,
   materializeSiegeSoldierForDeath
 } from './siege-soldiers.js';
 import { createSiegeRagdoll, stepSiegeRagdoll } from './siege-ragdoll.js';
@@ -1067,14 +1067,8 @@ class FrogWizardGame {
       ...nearbyTerrain,
       ...this.props.filter(prop => !prop.destroyed).map(prop => prop.group),
       ...(this.siege ? this.siege.units
-        .filter(unit => unit.alive).map(unit => unit.group) : []),
-      ...(this.siege ? [
-        this.siege.fallbackCrowd,
-        this.siege.massDefenders?.aimCollider,
-        ...this.scene.children.filter(object =>
-          object.isInstancedMesh && object.name.startsWith('SiegeCrowdLOD_')
-        )
-      ] : [])
+        .filter(unit => unit.alive && unit.visual).map(unit => unit.group) : []),
+
     ].filter(object => object?.isObject3D && object.visible !== false);
     const meshHit = this.aimRaycaster.intersectObjects(targets, true)
       .find(intersection => intersection.distance > .45 && intersection.distance <= maxAimDistance);
@@ -1117,19 +1111,12 @@ class FrogWizardGame {
       ).normalize();
     } else if (meshHit) {
       aimPoint = meshHit.point.clone();
-      if (meshHit.object.userData?.siegeMassArmy) {
-        // The broad-phase army collider is only an aiming aid. Send the Fireball
-        // toward the actual local ground elevation, not the invisible box roof.
-        aimPoint.y = siegeTerrainHeightAt(aimPoint.x, aimPoint.z) + 0.72;
-        surfaceNormal = new THREE.Vector3(0, 1, 0);
-      } else {
-        surfaceNormal = meshHit.face?.normal
-          ? meshHit.face.normal.clone().applyMatrix3(
-              new THREE.Matrix3().getNormalMatrix(meshHit.object.matrixWorld)
-            ).normalize()
-          : ray.direction.clone().negate();
-        if (surfaceNormal.dot(ray.direction) > 0) surfaceNormal.negate();
-      }
+      surfaceNormal = meshHit.face?.normal
+        ? meshHit.face.normal.clone().applyMatrix3(
+            new THREE.Matrix3().getNormalMatrix(meshHit.object.matrixWorld)
+          ).normalize()
+        : ray.direction.clone().negate();
+      if (surfaceNormal.dot(ray.direction) > 0) surfaceNormal.negate();
     } else if (ray.direction.y < -.01) {
       // Fallback for procedural ground when no render mesh is under the ray.
       const groundHeightAt = (x, z) => this.siege ? siegeTerrainHeightAt(x, z) : this.worldStreamer.getHeightAt(x, z);
@@ -1313,15 +1300,9 @@ class FrogWizardGame {
         target: obstacle
       });
     }
-    const nearestUnitOrPropHit = findNearestSphereHit(
+    return findNearestSphereHit(
       start, end, colliders, FIREBALL_TRAJECTORY.projectileRadius
     );
-    const massArmyHit = this.siege?.massDefenders?.intersectSegment?.(
-      start, end, FIREBALL_TRAJECTORY.projectileRadius
-    ) || null;
-    return massArmyHit && (!nearestUnitOrPropHit || massArmyHit.t < nearestUnitOrPropHit.t)
-      ? massArmyHit
-      : nearestUnitOrPropHit;
   }
 
   explodeFireball(point, directTarget = null) {
@@ -1394,20 +1375,19 @@ class FrogWizardGame {
     });
     if (this.siege) {
       const killed = applySiegeBlast(this.siege, point, blastRadius, directTarget);
-      // The former pipeline cloned and anatomically split every casualty in
-      // the same frame. Keep close-up dismemberment cinematic, but hard-cap it:
-      // distant mass casualties are removed from the crowd with no new rigs.
+      // Keep the most visible nearby deaths fully cinematic, but avoid the
+      // previous frame hitch from splitting every casualty at once.
       const detailedCasualties = new Set(
         [...killed]
-          .sort((a, b) => {
-            const da = a.group.position.distanceToSquared(point);
-            const db = b.group.position.distanceToSquared(point);
-            return da - db;
-          })
+          .sort((a, b) =>
+            a.group.position.distanceToSquared(point) -
+            b.group.position.distanceToSquared(point)
+          )
           .slice(0, MAX_DETAILED_FIREBALL_CASUALTIES)
       );
+
+      hideSiegeCrowdUnits(killed);
       for (const unit of killed) {
-        hideSiegeCrowdUnit(unit);
         if (!detailedCasualties.has(unit)) {
           unit.group.visible = false;
           unit.group.parent?.remove(unit.group);
@@ -1435,21 +1415,16 @@ class FrogWizardGame {
           );
         } else {
           unit.ragdoll = createSiegeRagdoll(unit, point, blastRadius, directTarget);
-          this.burst(new THREE.Vector3(unit.group.position.x, unit.group.position.y + .9, unit.group.position.z), color, 3, .42);
+          this.burst(
+            new THREE.Vector3(unit.group.position.x, unit.group.position.y + .9, unit.group.position.z),
+            color, 3, .42
+          );
         }
       }
 
-      const massCasualties = this.siege.lastMassBlast?.casualties || 0;
-      if (massCasualties > 0) {
-        // A handful of shared-style impact sparks communicates the scale of
-        // the losses without spawning thousands of fragments or physics bodies.
-        this.burst(point, '#f07848', Math.min(12, Math.max(3, Math.ceil(massCasualties / 240))), 1.15);
-      }
-
-      if (killed.length || massCasualties) {
-        const enemyKills = massCasualties +
-          killed.filter(unit => unit.faction === 'defender').length;
-        const friendlyLosses = killed.filter(unit => unit.faction === 'attacker').length;
+      if (killed.length) {
+        const enemyKills = killed.filter(unit => unit.faction === 'defender').length;
+        const friendlyLosses = killed.length - enemyKills;
         this.status('Fireball impact · ' + enemyKills.toLocaleString('en-US') + ' enemy down' +
           (friendlyLosses ? ' · ' + friendlyLosses + ' ally lost' + (friendlyLosses === 1 ? '' : 'es') : ''));
       }
@@ -1983,6 +1958,7 @@ class FrogWizardGame {
     if (!this.siege) return;
     const moving = Boolean(this.siege.outcome);
     const siegeUnits = this.siege.units || [...this.siege.attackers, ...this.siege.defenders];
+
     for (const unit of siegeUnits) {
       if (!unit.alive) {
         if (unit.ragdoll && !unit.ragdoll.removed) {
@@ -1994,29 +1970,24 @@ class FrogWizardGame {
         }
         continue;
       }
-      const phase = unit.animationPhase || 0;
-      if (!unit.visual) {
-        // Mass-rank LOD uses tiny transform-level motion without a skeleton
-        // mixer, keeping hundreds of soldiers alive at a negligible CPU cost.
-        const motion = this.worldTime * (moving ? 8.5 : 2.4) + phase;
-        unit.group.position.y = (unit.initialY ?? siegeTerrainHeightAt(unit.group.position.x, unit.group.position.z)) +
-          Math.sin(motion) * (moving ? 0.012 : 0.006);
-        unit.group.rotation.z = Math.sin(motion * 0.5) * (moving ? 0.008 : 0.004);
-        continue;
-      }
+
+      // Keep the detailed close-up soldiers animated. Distant instanced ranks
+      // stay at their baked transforms, avoiding thousands of matrix uploads
+      // every frame while the armies are holding their lines.
+      if (!unit.visual) continue;
       const frequency = moving ? 8.5 : 2.4;
       const amount = moving ? 0.032 : 0.012;
-      const motion = this.worldTime * frequency + phase;
+      const motion = this.worldTime * frequency + (unit.animationPhase || 0);
       const pivotHeight = unit.visual.userData?.siegePivotHeight ?? 0;
       unit.visual.position.y = pivotHeight + Math.sin(motion) * amount;
       unit.visual.rotation.z = Math.sin(motion * 0.5) * (moving ? 0.018 : 0.006);
     }
 
-    if (!this.siege.outcome) {
-      syncSiegeCrowdUnits(siegeUnits);
-      return;
-    }
-    const targetZ = this.siege.outcome.victory ? this.siege.assaultTargetZ : this.siege.retreatTargetZ;
+    if (!moving) return;
+
+    const targetZ = this.siege.outcome.victory
+      ? this.siege.assaultTargetZ
+      : this.siege.retreatTargetZ;
     for (const unit of this.siege.attackers) {
       if (!unit.alive) continue;
       const delta = targetZ - unit.group.position.z;
@@ -2026,7 +1997,9 @@ class FrogWizardGame {
         unit.group.rotation.y = delta < 0 ? 0 : Math.PI;
       }
     }
-    syncSiegeCrowdUnits(siegeUnits);
+
+    // Only the allied group advances after the siege result.
+    syncSiegeCrowdUnits(this.siege.attackers);
   }
 
   updateCamera(realDt){
