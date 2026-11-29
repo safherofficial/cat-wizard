@@ -8,6 +8,8 @@ export const SIEGE_RULES = Object.freeze({
   initialDefenseValue: 9
 });
 
+const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+
 export function countLiving(units = []) {
   return units.reduce((count, unit) => count + (unit.alive ? 1 : 0), 0);
 }
@@ -33,8 +35,18 @@ export function applySiegeBlast(siege, point, radius = SIEGE_RULES.blastRadius, 
     const distance = Math.hypot(dx, dz, vertical * 0.72);
     if (unit !== directTarget && distance > radius + 0.24) continue;
 
+    const exposure = clamp(1 - distance / (radius + 0.24), 0, 1);
+    const directBonus = unit === directTarget ? 36 : 0;
+    const damage = 38 + exposure * 64 + directBonus;
+    unit.damageReceived = (unit.damageReceived || 0) + damage;
+    unit.lastBlastDamage = {
+      amount: damage,
+      exposure,
+      severity: clamp(damage / 138, 0, 1)
+    };
     unit.alive = false;
-    // Keep the body rendered; the game attaches a physical ragdoll impulse.
+    // Keep the body available until the game swaps it for a ragdoll or
+    // damage-scaled anatomical fragments.
     killed.push(unit);
   }
   return killed;
