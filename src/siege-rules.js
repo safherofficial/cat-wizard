@@ -1,0 +1,82 @@
+export const SIEGE_RULES = Object.freeze({
+  maxCasts: 3,
+  initialAttackers: 22,
+  initialDefenders: 32,
+  minimumEnemyCasualtyRatio: 0.4,
+  blastRadius: 4.8,
+  maxAimDistance: 150,
+  initialDefenseValue: 9
+});
+
+export function countLiving(units = []) {
+  return units.reduce((count, unit) => count + (unit.alive ? 1 : 0), 0);
+}
+
+/**
+ * Apply one real blast to individual soldiers. Unit positions and the impact
+ * point are world-space coordinates, so there is no scripted casualty count.
+ */
+export function applySiegeBlast(siege, point, radius = SIEGE_RULES.blastRadius, directTarget = null) {
+  if (!siege || !point || ![point.x, point.y, point.z, radius].every(Number.isFinite) || radius <= 0) {
+    return [];
+  }
+
+  const killed = [];
+  for (const unit of [...siege.attackers, ...siege.defenders]) {
+    if (!unit.alive) continue;
+    const position = unit.group?.position || unit.position;
+    if (!position) continue;
+
+    const dx = position.x - point.x;
+    const dz = position.z - point.z;
+    const vertical = Math.max(0, Math.abs(position.y + 0.88 - point.y) - 0.65);
+    const distance = Math.hypot(dx, dz, vertical * 0.72);
+    if (unit !== directTarget && distance > radius + 0.24) continue;
+
+    unit.alive = false;
+    if (unit.group) unit.group.visible = false;
+    killed.push(unit);
+  }
+  return killed;
+}
+
+export function remainingDefenseValue(defenseAssets = []) {
+  return defenseAssets.reduce((total, asset) => (
+    total + (!asset.destroyed ? Math.max(0, asset.defenseValue || 0) : 0)
+  ), 0);
+}
+
+/**
+ * A siege can only be judged once all three valid Fireballs have resolved.
+ * Victory requires both a minimum casualty threshold and a strict power lead.
+ */
+export function evaluateSiege(siege, castsUsed) {
+  if (!siege || !Array.isArray(siege.attackers) || !Array.isArray(siege.defenders)) {
+    throw new TypeError('A siege with attacker and defender unit arrays is required.');
+  }
+
+  const attackersAlive = countLiving(siege.attackers);
+  const defendersAlive = countLiving(siege.defenders);
+  const enemyCasualties = siege.defenders.length - defendersAlive;
+  const requiredCasualties = Math.ceil(siege.defenders.length * SIEGE_RULES.minimumEnemyCasualtyRatio);
+  const defenseValue = remainingDefenseValue(siege.defenseAssets || []);
+  const defenderPower = defendersAlive + defenseValue;
+  const powerRatio = attackersAlive / Math.max(1, defenderPower);
+  const finished = castsUsed >= SIEGE_RULES.maxCasts;
+  const casualtyThresholdMet = enemyCasualties >= requiredCasualties;
+  const victory = finished && casualtyThresholdMet && attackersAlive > defenderPower;
+
+  return {
+    finished,
+    victory,
+    tier: victory ? (powerRatio >= 1.35 ? 'decisive' : 'costly') : 'failure',
+    reason: !casualtyThresholdMet ? 'insufficient-casualties' : 'outnumbered',
+    attackersAlive,
+    defendersAlive,
+    enemyCasualties,
+    requiredCasualties,
+    defenseValue,
+    defenderPower,
+    powerRatio
+  };
+}
