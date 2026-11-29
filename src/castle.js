@@ -328,7 +328,7 @@ export function buildDestructibleCastle(game) {
       game.scene,
       new THREE.BoxGeometry(1.05, .12, .78),
       material(index % 2 ? '#bcb29f' : '#d0c3aa'),
-      [-.0 + (index % 2 ? .16 : -.16), baseY + .015, -15.85 - index * .78],
+      [-.0 + (index % 2 ? .16 : -.16), baseY + .015, -15.85 + index * .78],
       [0, index % 2 ? .06 : -.04, 0]
     );
     paver.castShadow = false;
