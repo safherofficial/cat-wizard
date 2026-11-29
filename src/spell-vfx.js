@@ -41,6 +41,39 @@ function createParticleTexture(THREE) {
   return texture;
 }
 
+function createSmokeTexture(THREE) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 128;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Unable to create the procedural smoke texture.');
+
+  // Overlapping soft lobes break the circular sprite silhouette without
+  // requiring a second shader or any per-frame texture work.
+  const lobes = [
+    [62, 64, 61, 0.46],
+    [40, 48, 36, 0.22],
+    [83, 47, 34, 0.20],
+    [79, 82, 39, 0.18],
+    [43, 82, 31, 0.15]
+  ];
+  for (const [x, y, radius, strength] of lobes) {
+    const gradient = context.createRadialGradient(x, y, 0, x, y, radius);
+    gradient.addColorStop(0, `rgba(255,255,255,${strength})`);
+    gradient.addColorStop(0.38, `rgba(255,255,255,${strength * 0.62})`);
+    gradient.addColorStop(0.76, `rgba(255,255,255,${strength * 0.16})`);
+    gradient.addColorStop(1, 'rgba(255,255,255,0)');
+    context.fillStyle = gradient;
+    context.fillRect(0, 0, 128, 128);
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.minFilter = THREE.LinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.generateMipmaps = false;
+  return texture;
+}
+
 function gradientFor(THREE, colors) {
   const colorStops = colors.map((hex, index) => {
     const color = new THREE.Color(hex);
@@ -86,6 +119,7 @@ export class SpellVFX {
     this.scene.add(this.renderer);
     this.systems = new Set();
     this.texture = createParticleTexture(THREE);
+    this.smokeTexture = createSmokeTexture(THREE);
     this.material = new THREE.MeshBasicMaterial({
       map: this.texture,
       color: '#ffffff',
@@ -96,11 +130,11 @@ export class SpellVFX {
       side: THREE.DoubleSide
     });
     this.smokeMaterial = new THREE.MeshBasicMaterial({
-      map: this.texture,
+      map: this.smokeTexture,
       color: '#ffffff',
       transparent: true,
       blending: THREE.NormalBlending,
-      opacity: 0.58,
+      opacity: 0.38,
       depthWrite: false,
       toneMapped: false,
       side: THREE.DoubleSide
@@ -205,5 +239,6 @@ export class SpellVFX {
     this.material.dispose();
     this.smokeMaterial.dispose();
     this.texture.dispose();
+    this.smokeTexture.dispose();
   }
 }
