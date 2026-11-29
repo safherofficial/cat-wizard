@@ -100,6 +100,31 @@ test('troop blast casualties are calculated from each living unit position', () 
   assert.equal(siege.defenders[1].alive, true);
 });
 
+test('blast damage scales with exposure and a direct soldier hit', () => {
+  const near = {
+    faction: 'defender', alive: true,
+    group: { visible: true, position: { x: 0.5, y: 0, z: 0 } }
+  };
+  const edge = {
+    faction: 'defender', alive: true,
+    group: { visible: true, position: { x: 4, y: 0, z: 0 } }
+  };
+  const direct = {
+    faction: 'defender', alive: true,
+    group: { visible: true, position: { x: 0.5, y: 0, z: 0 } }
+  };
+  const siege = { attackers: [], defenders: [near, edge, direct] };
+
+  applySiegeBlast(siege, { x: 0, y: 0.88, z: 0 }, 4, direct);
+
+  assert.ok(near.lastBlastDamage.amount > edge.lastBlastDamage.amount,
+    'closer soldiers receive stronger explosive damage');
+  assert.equal(direct.lastBlastDamage.severity, 1,
+    'the directly struck soldier receives maximum dismemberment severity');
+  assert.ok(near.damageReceived > 0 && edge.damageReceived > 0,
+    'damage is retained on each casualty for severity and future combat systems');
+});
+
 test('destroyed defensive assets contribute no further defensive strength', () => {
   const assets = [
     { defenseValue: 2, destroyed: false },
