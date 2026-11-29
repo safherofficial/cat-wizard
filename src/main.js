@@ -1079,9 +1079,11 @@ class FrogWizardGame {
     // Layer a brief hot flash over a wider ground bloom for a readable,
     // cinematic detonation without adding lights or another render pass.
     const impactGroundHeight = this.worldStreamer.getHeightAt(point.x, point.z);
-    this.effects.push(...createFireballImpactVisuals(
+    const impactVisuals = createFireballImpactVisuals(
       THREE, this.glowTexture, point, impactGroundHeight, blastRadius
-    ));
+    );
+    impactVisuals.forEach(effect => this.scene.add(effect.object));
+    this.effects.push(...impactVisuals);
     // A second, broader ring gives the impact a readable pressure front.
     const shockwave = new THREE.Mesh(
       new THREE.TorusGeometry(0.48, 0.035, 7, 56),
