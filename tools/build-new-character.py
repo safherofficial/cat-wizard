@@ -1287,7 +1287,7 @@ def main():
             "The Book is attached to the opposite hand: its nearest long edge is aligned to the evaluated palm and it follows that hand bone.",
             "Finger chains on both hands curl around their held prop and their local rotations are keyed in every animation clip.",
             "The Hat is rigidly weighted 100% to the head joint spine.006 to prevent deformation from unrelated torso/arm weights.",
-            "The Book is bone-parented to spine.002 so it follows torso lean and twist instead of remaining attached to the world root.",
+            "The Book is bone-parented directly to the free hand, with its long grip edge aligned to the evaluated palm and finger chains curled around it.",
             "Base-color image from the ZIP was rebound to the FBX BakePainting material and embedded in the GLB.",
             "RGB-only character materials are exported as OPAQUE so transparent object sorting cannot make the Head overdraw the Hat.",
         ],
