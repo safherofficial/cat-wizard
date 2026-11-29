@@ -457,6 +457,13 @@ class FrogWizardGame {
     this.staff.position.x = base.x + Math.sin(time * 1.12) * amplitude * .13;
     this.staff.position.y = base.y + Math.cos(time * 1.34) * amplitude * .12;
 
+    // Keep the ballistic launch origin locked to the swaying staff crystal.
+    this.staffTipLocal.set(0, 1.56, 0)
+      .multiply(this.staff.scale)
+      .applyEuler(this.staff.rotation)
+      .add(this.staff.position)
+      .multiplyScalar(this.firstPersonRig.scale.x);
+
     const fx = this.staffCharge;
     fx.group.visible = active;
     if (!active) {
