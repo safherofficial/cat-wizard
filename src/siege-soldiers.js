@@ -352,6 +352,7 @@ export function buildFallbackSiegeCrowd(THREE, scene, attackers, defenders) {
 }
 
 /** Synchronize only GPU instance matrices; logical unit transforms remain authoritative. */
+const CROWD_MATRIX = new THREE.Matrix4();
 export function syncSiegeCrowdUnits(units = []) {
   const dirty = new Set();
   for (const unit of units) {
@@ -360,7 +361,7 @@ export function syncSiegeCrowdUnits(units = []) {
       unit.group.updateMatrix();
       for (const ref of unit.crowdInstances) {
         const matrix = ref.localMatrix
-          ? unit.group.matrix.clone().multiply(ref.localMatrix)
+          ? CROWD_MATRIX.multiplyMatrices(unit.group.matrix, ref.localMatrix)
           : unit.group.matrix;
         ref.mesh.setMatrixAt(ref.index, matrix);
         dirty.add(ref.mesh);
