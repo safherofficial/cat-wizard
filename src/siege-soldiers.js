@@ -127,8 +127,14 @@ export function replaceSiegeTroopsWithSoldierModel(THREE, source, attackers, def
     shadow.scale.set(1.28, 0.82, 1);
     unit.group.add(shadow);
 
-    const visual = templates[faction].clone(true);
+    const model = templates[faction].clone(true);
+    model.name = faction === 'attacker' ? 'BlueFactionSoldierModel' : 'RedFactionSoldierModel';
+    const visual = new THREE.Group();
     visual.name = faction === 'attacker' ? 'BlueFactionSoldier' : 'RedFactionSoldier';
+    visual.position.y = SOLDIER_MODEL_HEIGHT * 0.5;
+    visual.userData.siegePivotHeight = visual.position.y;
+    model.position.y -= visual.position.y;
+    visual.add(model);
     unit.group.add(visual);
     unit.visual = visual;
     unit.modelFaction = faction;
