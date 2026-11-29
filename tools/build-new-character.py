@@ -265,18 +265,18 @@ def prop_long_axis_world(prop):
     return (prop.matrix_world.to_3x3() @ local_axis).normalized()
 
 
-def curl_fingers_toward_prop_axis(armature, hand_meshes, prop, hand_side):
+def curl_fingers_toward_prop_axis(armature, hand_meshes, prop, hand_side, curl_strength=1.0):
     # Curl each finger chain toward the long axis of the prop passing through
     # the palm. The same geometry-based grip works for the Staff shaft and the
     # Book spine, while each hand retains its own captured pose.
     palm_center, palm_source = evaluated_palm_center(hand_meshes, armature, hand_side)
     prop_axis = prop_long_axis_world(prop)
     chains = (
-        (f"hand.{hand_side}.001", f"hand.{hand_side}.002", 34.0, 42.0),
-        (f"hand.{hand_side}.003", f"hand.{hand_side}.004", 34.0, 42.0),
-        (f"hand.{hand_side}.005", f"hand.{hand_side}.006", 34.0, 42.0),
-        (f"hand.{hand_side}.007", f"hand.{hand_side}.008", 34.0, 42.0),
-        (f"hand.{hand_side}.009", f"hand.{hand_side}.010", 28.0, 36.0),
+        (f"hand.{hand_side}.001", f"hand.{hand_side}.002", 34.0 * curl_strength, 42.0 * curl_strength),
+        (f"hand.{hand_side}.003", f"hand.{hand_side}.004", 34.0 * curl_strength, 42.0 * curl_strength),
+        (f"hand.{hand_side}.005", f"hand.{hand_side}.006", 34.0 * curl_strength, 42.0 * curl_strength),
+        (f"hand.{hand_side}.007", f"hand.{hand_side}.008", 34.0 * curl_strength, 42.0 * curl_strength),
+        (f"hand.{hand_side}.009", f"hand.{hand_side}.010", 28.0 * curl_strength, 36.0 * curl_strength),
     )
     applied = []
 
@@ -340,6 +340,7 @@ def curl_fingers_toward_prop_axis(armature, hand_meshes, prop, hand_side):
         "palm_target_source": palm_source,
         "prop_axis_world": [round(value, 5) for value in prop_axis],
         "prop": prop.name,
+        "curl_strength": round(curl_strength, 3),
         "curled_chains": applied,
     }
 
@@ -1195,8 +1196,10 @@ def main():
     book_attachment = attach_book_to_hand(
         book_meshes, primary_book, free_hand_meshes, armature, free_side
     )
+    # A thick closed book needs a firmer grasp than the narrow Staff shaft:
+    # increase proximal and middle finger flexion so the fingertips wrap its spine.
     book_finger_curl = curl_fingers_toward_prop_axis(
-        armature, free_hand_meshes, primary_book, free_side
+        armature, free_hand_meshes, primary_book, free_side, curl_strength=1.7
     )
     book_grip_pose = capture_hand_grip_pose(armature, free_side)
     hand_grip_pose = {**staff_grip_pose, **book_grip_pose}
@@ -1360,7 +1363,7 @@ def main():
             "The Staff mesh is bone-parented to the nearest humanoid hand and its grip point is aligned to the evaluated palm mesh.",
             "The Book is held in the hand opposite the Staff: its long edge meets the palm, its long axis is upright, and its cover faces forward.",
             "Both prop-holding arms use a bent-elbow carry pose in all five clips, while both hands retain their captured finger grips.",
-            "Finger chains on both hands curl around their held prop and their local rotations are keyed in every animation clip.",
+            "Staff fingers keep a relaxed shaft grip; the book hand uses a stronger 1.7x finger curl to wrap around the thick spine in every animation clip.",
             "The Hat is rigidly weighted 100% to the head joint spine.006 to prevent deformation from unrelated torso/arm weights.",
             "The Book is bone-parented directly to the free hand, with its long grip edge aligned to the evaluated palm and finger chains curled around it.",
             "Base-color image from the ZIP was rebound to the FBX BakePainting material and embedded in the GLB.",
