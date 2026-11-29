@@ -14,7 +14,8 @@ Frog Wizard now runs natively in the browser on **Three.js 0.187.0** with **Vite
 - Touch movement on the left side and independent spell drawing on the right side.
 - Five normalized one-stroke gesture templates with forward/reverse recognition and rejection of short or straight strokes.
 - World time slows to 15% during drawing and eases back over 250 ms after release.
-- Fireball, Thunderbolt, Frost, Gravity and Chaos effects.
+- Fireball, Thunderbolt, Frost, Gravity and Chaos effects with batched, procedural particle VFX powered by three.quarks (MIT): layered embers, electric sparks, icy bursts, a gravity vortex and prismatic Chaos energy.
+- All new spell VFX textures and shaders are generated locally at runtime; no paid assets, asset subscriptions or remote effect services are required.
 - Destructible crates, barrels, vases and stone props with knockback and debris.
 - No combat enemies: the meadow is a free-play destruction playground with 12 breakable props.
 - Responsive browser HUD and fullscreen mode.
@@ -43,6 +44,8 @@ npm run preview
 ```
 
 Vite writes the deployable static site into `dist/`.
+
+Third-party notices and MIT license texts for Three.js and three.quarks are recorded in `THIRD_PARTY_NOTICES.md`.
 
 ## Browser deployment
 

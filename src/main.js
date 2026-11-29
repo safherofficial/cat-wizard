@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { SpellVFX } from './spell-vfx.js';
 import { clone as cloneSkinnedModel } from 'three/addons/utils/SkeletonUtils.js';
 import { buildLighting as buildArtLighting, buildArena as buildArtArena, animateWorld } from './world-art.js';
 import { recognizeGesture, SPELLS } from './gesture.js';
@@ -95,6 +96,7 @@ class FrogWizardGame {
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.glowTexture=createGlowTexture();
     this.spellTrailTexture=createSpellTrailTexture();
+    this.spellVFX = new SpellVFX(THREE, this.scene);
 
     this.clock = new THREE.Timer();
     this.clock.connect(document);
@@ -813,26 +815,27 @@ class FrogWizardGame {
       if(travel.lengthSq()<1e-6)travel.set(0,0,1);
       orb.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1),travel.normalize());
       this.scene.add(orb);
-      this.effects.push({kind:'fire',object:orb,start,target:end,impactTarget:target.clone(),age:0,duration:.46,lastTrail:-1});
+      const trail = this.spellVFX.createFireTrail(start);
+      this.effects.push({kind:'fire',object:orb,start,target:end,impactTarget:target.clone(),trail,age:0,duration:.46});
     }else if(spell==='Thunderbolt'){
       const a=new THREE.Vector3(this.player.position.x,this.player.position.y+.8,this.player.position.z),b=new THREE.Vector3(target.x,target.y+.55,target.z);
       this.addLightning(a,b);
-      this.damageLine(a,b);this.burst(new THREE.Vector3(target.x,target.y+.35,target.z),'#ffe18a',28,2.4);
+      this.spellVFX.emit('Thunderbolt', new THREE.Vector3(target.x,target.y+.22,target.z));
+      this.damageLine(a,b);
     }else if(spell==='Frost'){
       this.castFrost(target);
     }else if(spell==='Gravity'){
       const center=new THREE.Vector2(target.x,target.z);
+      this.spellVFX.emit('Gravity', new THREE.Vector3(target.x,target.y+.06,target.z));
       const ring=this.ring(target,'#b995ff');
       const echo=this.ring(target,'#e4d7ff');echo.position.y=target.y+.16;
       this.effects.push({kind:'ring',object:echo,age:0,duration:1.15,scale:4.7});
       this.effects.push({kind:'gravity',object:ring,center,age:0,duration:1.15});
-      this.burst(new THREE.Vector3(target.x,target.y+.2,target.z),'#c4a4ff',16,1.8);
     }else if(spell==='Chaos')this.radial(spell,target,3.8,2.4,'#ff9ccc',17,0);
   }
 
   castFrost(target){
     this.radial('Frost',target,3.25,.25,'#91dcff',0,1.4);
-    this.burst(new THREE.Vector3(target.x,target.y+.22,target.z),'#b8ecff',34,2.1);
     const material=new THREE.MeshStandardMaterial({color:'#c6f4ff',emissive:'#69c8e8',emissiveIntensity:.5,roughness:.2,metalness:.18,transparent:true,opacity:.92});
     for(let i=0;i<9;i++){
       const a=i*Math.PI*2/9,r=rand(.8,2.7),shard=new THREE.Mesh(new THREE.OctahedronGeometry(rand(.14,.25),0),material.clone());
@@ -845,28 +848,48 @@ class FrogWizardGame {
 
   addLightning(start,end){
     const points=[start.clone()];
-    const count=15;
+    const count=21;
     for(let i=1;i<count;i++){
       const t=i/count,p=start.clone().lerp(end,t);
       p.x+=rand(-.55,.55);p.z+=rand(-.55,.55);p.y+=Math.sin(t*Math.PI)*rand(.15,.9);points.push(p);
     }
     points.push(end.clone());
-    this.lineEffect(points,'#fff9dc',.34);
-    const glowPoints=points.map(p=>new THREE.Vector3(p.x,p.y-.035,p.z));
-    this.lineEffect(glowPoints,'#82eaff',.28);
-    [4,8,11].forEach((at,index)=>{
-      const origin=points[at],sign=index%2?1:-1;
-      const branchEnd=origin.clone().add(new THREE.Vector3(sign*rand(.55,1.15),rand(-.15,.25),rand(.35,.85)));
-      const branchPoints=[origin,origin.clone().lerp(branchEnd,.42).add(new THREE.Vector3(rand(-.18,.18),.16,rand(-.18,.18))),branchEnd];
-      this.lineEffect(branchPoints,'#fff1a8',.22);
+    this.lineEffect(points,'#53cfff',.38,.095,.24);
+    this.lineEffect(points,'#fffdf0',.3,.026,.98);
+    [3,7,11,15,18].forEach((at,index)=>{
+      const origin=points[at];
+      const angle=index*Math.PI*.72+rand(-.2,.2);
+      const branchEnd=origin.clone().add(new THREE.Vector3(
+        Math.cos(angle)*rand(.65,1.25),
+        rand(-.12,.42),
+        Math.sin(angle)*rand(.65,1.25)
+      ));
+      const branchMid=origin.clone().lerp(branchEnd,.48).add(new THREE.Vector3(rand(-.2,.2),.12,rand(-.2,.2)));
+      const branchPoints=[origin,branchMid,branchEnd];
+      this.lineEffect(branchPoints,'#64ddff',.3,.048,.3);
+      this.lineEffect(branchPoints,'#fff6d8',.24,.014,.85);
     });
   }
 
   ring(p,color) {const m=new THREE.Mesh(new THREE.TorusGeometry(.75,.065,8,64),new THREE.MeshBasicMaterial({color,transparent:true,opacity:.95,depthWrite:false}));m.rotation.x=Math.PI/2;m.position.set(p.x,p.y+.1,p.z);this.scene.add(m);return m;}
-  lineEffect(points,color,duration){const o=new THREE.Line(new THREE.BufferGeometry().setFromPoints(points),new THREE.LineBasicMaterial({color,transparent:true}));this.scene.add(o);this.effects.push({kind:'line',object:o,age:0,duration});}
+  lineEffect(points,color,duration,radius=.022,opacity=.95){
+    if(!Array.isArray(points)||points.length<2)return null;
+    const curve=new THREE.CatmullRomCurve3(points,false,'centripetal',.35);
+    const geometry=new THREE.TubeGeometry(curve,Math.max(20,(points.length-1)*5),radius,6,false);
+    const material=new THREE.MeshBasicMaterial({
+      color,transparent:true,opacity,blending:THREE.AdditiveBlending,
+      depthWrite:false,toneMapped:false
+    });
+    const object=new THREE.Mesh(geometry,material);
+    object.frustumCulled=false;
+    this.scene.add(object);
+    this.effects.push({kind:'line',object,age:0,duration,baseOpacity:opacity});
+    return object;
+  }
   radial(spell,target,radius,damage,color,impulse,freeze){
-    const ring=this.ring(target,color);this.effects.push({kind:'ring',object:ring,age:0,duration:.58,scale:radius*1.28});
-    this.burst(new THREE.Vector3(target.x,target.y+.22,target.z),color,spell==='Chaos'?46:34,radius*1.5);
+    const ring=this.ring(target,color);
+    this.effects.push({kind:'ring',object:ring,age:0,duration:.58,scale:radius*1.28});
+    this.spellVFX.emit(spell,new THREE.Vector3(target.x,target.y+.12,target.z));
     this.props.forEach(p=>{if(!p.destroyed&&dist(p.group.position,{x:target.x,z:target.z})<=radius){this.hitProp(p,spell,target,damage,impulse);if(freeze)this.freezeProp(p,freeze);}});
   }
   damageLine(a,b){
@@ -1150,15 +1173,23 @@ class FrogWizardGame {
         e.object.position.copy(e.start).lerp(e.target, travel);
         e.object.position.y += Math.sin(Math.PI * t) * .28;
         updateFireballVisual(THREE,e.object,e.age);
-        const trailStep=Math.floor(e.age*18);
-        if(trailStep!==e.lastTrail){e.lastTrail=trailStep;this.burst(e.object.position,'#ffad5c',2,.28);}
-        if(t>=1){const impact=e.impactTarget||e.target;this.radial('Fireball',impact,FIREBALL_BURN.blastRadius,FIREBALL_BURN.explosionDamage,'#ff875a',FIREBALL_BURN.explosionImpulse,0);this.igniteFlammableProps(impact);this.burst(new THREE.Vector3(impact.x,impact.y+.48,impact.z),'#fff0b3',22,1.45);this.scene.remove(e.object);this.disposeEffectObject(e.object);this.effects.splice(i,1);continue;}
+        e.trail?.setPosition(e.object.position);
+        if(t>=1){
+          const impact=e.impactTarget||e.target;
+          e.trail?.finish();
+          this.radial('Fireball',impact,FIREBALL_BURN.blastRadius,FIREBALL_BURN.explosionDamage,'#ff875a',FIREBALL_BURN.explosionImpulse,0);
+          this.igniteFlammableProps(impact);
+          this.scene.remove(e.object);
+          this.disposeEffectObject(e.object);
+          this.effects.splice(i,1);
+          continue;
+        }
       }
       if(e.kind==='ring'){e.object.scale.setScalar(.6+t*e.scale);e.object.material.opacity=1-t;}
       if(e.kind==='gravity'){e.object.scale.setScalar(.8+t*4.2);e.object.rotation.y+=dt*2.7;e.object.material.opacity=.95-t*.5;
         this.props.forEach(p=>{if(p.destroyed||p.frozen>0)return;const d=new THREE.Vector2(e.center.x-p.group.position.x,e.center.y-p.group.position.z),r=Math.max(.45,d.length());if(r<5.4&&r>.001)p.velocity.addScaledVector(d.normalize(),dt*4.8/r);});
       }
-      if(e.kind==='line')e.object.material.opacity=1-t;
+      if(e.kind==='line')e.object.material.opacity=(e.baseOpacity ?? 1)*(1-t);
       if(t>=1){this.scene.remove(e.object);this.disposeEffectObject(e.object);this.effects.splice(i,1);}
     }
     for(let i=this.debris.length-1;i>=0;i--){
@@ -1191,6 +1222,7 @@ class FrogWizardGame {
       this.updatePlayer(dt);
       this.updateProps(dt);
       this.updateEffects(dt);
+      this.spellVFX.update(dt);
     }
     this.updateCamera(frameDelta);
     if (this.strokeDirty && this.spellPointer !== null) {
@@ -1216,6 +1248,7 @@ class FrogWizardGame {
     this.clock.dispose();
     this.glowTexture.dispose();
     this.spellTrailTexture.dispose();
+    this.spellVFX.dispose();
     this.clearGestureStroke();
     this.worldStreamer?.dispose();
     if (this.aimPreview) disposeObjectTree(this.aimPreview);
