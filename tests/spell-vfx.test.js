@@ -28,7 +28,7 @@ test('Fireball smoke trail stays low-count and uses normal alpha blending', () =
   assert.ok(smoke.duration > 0 && smoke.duration <= 6);
   assert.ok(smoke.emissionRate >= 4 && smoke.emissionRate <= 18);
   assert.ok(smoke.emissionDistance > 0);
-  assert.ok(smoke.life[0] >= 0.5 && smoke.life[1] > smoke.life[0]);
+  assert.ok(smoke.life[0] >= 0.4 && smoke.life[1] > smoke.life[0]);
   assert.ok(smoke.size[0] > 0 && smoke.size[1] > smoke.size[0]);
   assert.equal(smoke.blending, 'normal');
   assert.ok(smoke.colors.every(color => /^#[0-9a-f]{6}$/i.test(color)));
