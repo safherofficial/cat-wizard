@@ -8,8 +8,8 @@ Frog Wizard is a first-person fantasy playground. Only the wizard's staff and sp
 
 Frog Wizard runs natively in the browser on **Three.js 0.187.0** with **Vite 8.4.0**. Unity is not used for the game runtime or browser build.
 
-- A first-person mountain overlook above a broad valley, with a descending green basin, rocky ridges, scattered woodland and a distant storybook castle.
-- Two visible armies face one another below the wizard: 22 allied soldiers (infantry, spearmen and archers) against 32 defenders protecting the fortress.
+- The wizard starts high on a mountain ridge, looking steeply down over the full battlefield rather than standing level with the armies. The allied formation occupies the nearer valley approach; the 32 defenders are deployed farther forward, directly between the wizard's army and the castle gate.
+- The distant storybook castle sits behind the enemy ranks, with a descending green basin, rocky ridges and scattered woodland framing the siege.
 - Four destructible defensive assets reinforce the enemy line: two archer towers, a field ballista and a reinforced barricade. Their remaining defensive value is tracked live.
 - The castle remains an 11-section destructible landmark: four towers, curtain walls, a gatehouse and a central keep. Fireballs can damage and collapse individual sections.
 - The mission is deliberately constrained to **three valid Fireball casts**. A short click, straight line or incomplete circle is rejected and does not spend a charge. A completed glyph launches the Fireball and consumes one charge, even if it misses.
