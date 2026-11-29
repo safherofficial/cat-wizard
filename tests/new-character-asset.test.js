@@ -195,7 +195,7 @@ test('Book is attached directly to the hand opposite the Staff', () => {
   const { json } = readGlb(assetPath);
   const nodes = json.nodes || [];
   const bookIndex = nodes.findIndex(node => node.name === 'Book');
-  const staffIndex = nodes.findIndex(node => /^staff(?:\\.|$)/i.test(node.name || ''));
+  const staffIndex = nodes.findIndex(node => node.name === 'Staff');
   assert.ok(bookIndex >= 0, 'Book mesh node must exist');
   assert.ok(staffIndex >= 0, 'Staff mesh node must exist');
 
@@ -205,7 +205,7 @@ test('Book is attached directly to the hand opposite the Staff', () => {
   });
   const staffParentName = nodes[parents.get(staffIndex)]?.name || '';
   const staffSide = staffParentName.match(/^hand\\.([LR])$/i)?.[1];
-  assert.ok(staffSide, 'Staff must be attached to a valid hand bone');
+  assert.ok(staffSide, 'Staff must be attached to a valid hand bone (parent: ' + (staffParentName || 'none') + ')');
 
   const freeSide = staffSide === 'L' ? 'R' : 'L';
   const expectedHandIndex = nodes.findIndex(node => node.name === 'hand.' + freeSide);
@@ -227,9 +227,10 @@ test('Book hand fingers keep a curled grip in all five animation clips', () => {
     for (const childIndex of node.children || []) parents.set(childIndex, parentIndex);
   });
 
-  const staffIndex = nodes.findIndex(node => /^staff(?:\\.|$)/i.test(node.name || ''));
-  const staffSide = (nodes[parents.get(staffIndex)]?.name || '').match(/^hand\\.([LR])$/i)?.[1];
-  assert.ok(staffSide, 'Staff hand side must be identifiable');
+  const staffIndex = nodes.findIndex(node => node.name === 'Staff');
+  const staffParentName = nodes[parents.get(staffIndex)]?.name || '';
+  const staffSide = staffParentName.match(/^hand\\.([LR])$/i)?.[1];
+  assert.ok(staffSide, 'Staff hand side must be identifiable (parent: ' + (staffParentName || 'none') + ')');
   const bookSide = staffSide === 'L' ? 'R' : 'L';
   const fingerNames = ['001', '003', '005', '007'];
 
