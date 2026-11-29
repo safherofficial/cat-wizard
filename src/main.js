@@ -9,6 +9,7 @@ import { recognizeGesture } from './gesture.js';
 import { FIREBALL_TRAJECTORY, ballisticPositionAt, findNearestSphereHit } from './fireball-trajectory.js';
 import { glyphScreenCenter, normalizedDeviceCoordinates, ballisticLaunchToTarget } from './fireball-aim.js';
 import { createFireballVisual, updateFireballVisual } from './fireball-visual.js';
+import { createFireballImpactVisuals, updateFireballImpactVisual } from './fireball-impact.js';
 import { FIREBALL_BURN, advanceFireBurnState, createFireBurnState, findFireSpreadTarget, isFireballCombustible } from './fireball-mechanics.js';
 import { cameraRelativeMovement } from './camera-controls.js';
 import { disableSkinnedMeshFrustumCulling, forceOpaqueCharacterMaterials } from './character-rendering.js';
@@ -1075,29 +1076,12 @@ class FrogWizardGame {
     this.spellVFX.emit('Fireball', new THREE.Vector3(point.x, point.y + 0.12, point.z));
     const blastRadius = this.siege ? SIEGE_RULES.blastRadius : FIREBALL_BURN.blastRadius;
 
-    // A camera-facing incandescent flash makes distant impacts legible without
-    // adding another render pass or a new dynamic light.
-    const impactFlash = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: this.glowTexture,
-      color: '#ff8a32',
-      transparent: true,
-      opacity: 0.96,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      toneMapped: false
-    }));
-    impactFlash.name = 'FireballImpactFlash';
-    impactFlash.position.set(point.x, point.y + 0.58, point.z);
-    impactFlash.scale.setScalar(0.55);
-    this.scene.add(impactFlash);
-    this.effects.push({
-      kind: 'impact-flash',
-      object: impactFlash,
-      age: 0,
-      duration: 0.62,
-      scale: blastRadius * 1.85
-    });
-
+    // Layer a brief hot flash over a wider ground bloom for a readable,
+    // cinematic detonation without adding lights or another render pass.
+    const impactGroundHeight = this.worldStreamer.getHeightAt(point.x, point.z);
+    this.effects.push(...createFireballImpactVisuals(
+      THREE, this.glowTexture, point, impactGroundHeight, blastRadius
+    ));
     // A second, broader ring gives the impact a readable pressure front.
     const shockwave = new THREE.Mesh(
       new THREE.TorusGeometry(0.48, 0.035, 7, 56),
@@ -1534,11 +1518,8 @@ class FrogWizardGame {
       if (effect.kind === 'ring') {
         effect.object.scale.setScalar(0.6 + progress * effect.scale);
         effect.object.material.opacity = 1 - progress;
-      } else if (effect.kind === 'impact-flash') {
-        const expansion = 1 - Math.pow(1 - progress, 3);
-        effect.object.scale.setScalar(0.55 + expansion * effect.scale);
-        const attack = Math.min(1, progress / 0.08);
-        effect.object.material.opacity = 0.96 * attack * (1 - progress) ** 1.35;
+      } else if (effect.kind === 'impact-flash' || effect.kind === 'impact-ground-glow') {
+        updateFireballImpactVisual(effect, progress);
       }
       if (progress >= 1) {
         this.scene.remove(effect.object);
