@@ -21,3 +21,33 @@ test('recognizes reversed, rotated and scaled versions of every glyph',()=>{
     assert.equal(rotated?.spell,name,name+' should survive translation, scale and rotation');
   }
 });
+
+test('recognizes hand-drawn glyphs with small pointer jitter and sparse sampling', () => {
+  for (const [name, points] of Object.entries(samples)) {
+    const jittered = points.map((point, index) => ({
+      x: point.x + Math.sin(index * 2.7) * 1.8,
+      y: point.y + Math.cos(index * 3.1) * 1.8
+    }));
+    assert.equal(recognizeGesture(jittered)?.spell, name, name + ' should tolerate pointer jitter');
+
+    const sparse = points.filter((_, index) => index % 3 === 0 || index === points.length - 1);
+    assert.equal(recognizeGesture(sparse)?.spell, name, name + ' should tolerate sparse samples');
+  }
+});
+
+test('closed glyphs reject an unfinished loop instead of casting on an open arc', () => {
+  const unfinishedCircle = samples.Fireball.slice(0, 55);
+  const result = recognizeGesture(unfinishedCircle);
+  assert.notEqual(result?.spell, 'Fireball');
+});
+
+test('recognition ignores invalid and duplicate pointer samples', () => {
+  const noisyInput = [
+    ...samples.Fireball.slice(0, 20),
+    null,
+    { x: Number.NaN, y: 20 },
+    ...samples.Fireball.slice(19)
+  ];
+  assert.equal(recognizeGesture(noisyInput)?.spell, 'Fireball');
+  assert.equal(recognizeGesture([{ x: 1, y: 1 }, null, { x: 2, y: 2 }]), null);
+});
