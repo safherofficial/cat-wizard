@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#100d14"><meta name="description" content="Frog Wizard — explore an enchanted meadow, draw five magic glyphs and shatter its props."><link rel="icon" type="image/svg+xml" href="/cat-wizard/favicon.svg">
+<meta name="theme-color" content="#100d14"><meta name="description" content="Frog Wizard — choose a spell, hold to gather power, and release to cast into an enchanted meadow."><link rel="icon" type="image/svg+xml" href="/cat-wizard/favicon.svg">
 <title>Frog Wizard — Spell Lab</title>
 </head>
 <body>
@@ -20,6 +20,8 @@
       <div class="hud-card"><span class="hud-label">OBJECTS SHATTERED</span><strong id="object-value">0 / 12</strong></div>
       <div class="hud-card world-coordinate-card"><span class="hud-label">WORLD POSITION · METRES</span><strong id="world-position">X 0 m · Z 5 m</strong><small id="world-range">0.01 km / 30.00 km radius</small></div>
     </div>
+    <div class="aim-reticle" id="aim-reticle" aria-hidden="true"><i></i></div>
+    <div class="charge-hud" id="charge-hud" hidden aria-live="polite"><div class="charge-label"><span id="charge-spell-label">FIREBALL · GATHERING</span><strong id="charge-power-value">33% POWER</strong></div><div class="charge-track"><span id="charge-meter-fill"></span></div></div>
     <div class="game-bottomline"><div class="status-indicator"><span></span><p id="game-status">The meadow is waiting for its Frog Wizard.</p></div><div class="cast-counter">CASTS <strong id="cast-count">00</strong></div></div>
     <div class="loading-screen" id="loading-screen" role="status" aria-live="polite">
       <div class="loading-mark">✧</div>
@@ -32,15 +34,15 @@
   <div class="game-footnote"><span>WORLD RADIUS 30,000 M · 1 UNIT = 1 M</span><span>DESKTOP + TOUCH INPUT</span></div>
 </section>
 <aside class="side-panel">
-  <section class="intro-block"><p class="eyebrow gold">THE FROG WIZARD</p><h1>Magic is in<br>the <em>gesture.</em></h1><p class="intro-copy">No spellbook. No shortcuts. Draw the glyph, let time slow down, and make the room regret getting in your way.</p></section>
+  <section class="intro-block"><p class="eyebrow gold">THE FROG WIZARD</p><h1>Gather power.<br><em>Release magic.</em></h1><p class="intro-copy">Choose your spell, hold to gather energy, then release to cast. The longer you charge, the stronger the magic.</p></section>
   <section class="control-section"><div class="section-heading"><span>01</span><h2>MOVE</h2></div><div class="control-row"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>or arrow keys</span></div><p>Explore the clearing. Hold the right mouse button and drag to orbit; WASD follows the camera direction.</p></section>
-  <section class="control-section"><div class="section-heading"><span>02</span><h2>CAST</h2></div><div class="gesture-guide"><span class="mouse-icon">↗</span><div><strong>Hold + draw</strong><small>Hold the left mouse button and draw one continuous symbol.</small></div></div><div class="gesture-guide"><span class="touch-icon">⌁</span><div><strong>Touch + release</strong><small>Move on the left. Draw on the right.</small></div></div><p class="slow-note">◷ &nbsp; Time slows to 15% while you draw.</p></section>
-  <section class="spell-section"><div class="section-heading"><span>03</span><h2>THE FIVE GLYPHS</h2></div><div class="spell-grid">
-    <div class="spell-item fire"><span>○</span><div><strong>FIREBALL</strong><small>Circle</small></div></div>
-    <div class="spell-item thunder"><span>ϟ</span><div><strong>THUNDERBOLT</strong><small>Lightning</small></div></div>
-    <div class="spell-item frost"><span>△</span><div><strong>FROST</strong><small>Triangle</small></div></div>
-    <div class="spell-item gravity"><span>◉</span><div><strong>GRAVITY</strong><small>Spiral</small></div></div>
-    <div class="spell-item chaos"><span>✶</span><div><strong>CHAOS</strong><small>Star</small></div></div>
+  <section class="control-section"><div class="section-heading"><span>02</span><h2>CAST</h2></div><div class="gesture-guide"><span class="mouse-icon">◉</span><div><strong>Hold + release</strong><small>Hold left click to charge, move the mouse to aim, then release to cast.</small></div></div><div class="gesture-guide"><span class="touch-icon">⌁</span><div><strong>Touch + release</strong><small>Move on the left. Hold on the right to aim and charge.</small></div></div><p class="slow-note">◷ &nbsp; Time slows to 15% while you gather power. Mouse movement aims.</p></section>
+  <section class="spell-section"><div class="section-heading"><span>03</span><h2>CHOOSE A SPELL · 1–5 / WHEEL</h2></div><div class="spell-grid">
+    <button class="spell-item fire selected" type="button" data-spell-select="Fireball" aria-pressed="true"><span>○</span><div><strong>FIREBALL <i class="spell-key">1</i></strong><small>Charge a burning bolt</small></div></button>
+    <button class="spell-item thunder" type="button" data-spell-select="Thunderbolt" aria-pressed="false"><span>ϟ</span><div><strong>THUNDERBOLT <i class="spell-key">2</i></strong><small>Strike a target instantly</small></div></button>
+    <button class="spell-item frost" type="button" data-spell-select="Frost" aria-pressed="false"><span>△</span><div><strong>FROST <i class="spell-key">3</i></strong><small>Freeze an area</small></div></button>
+    <button class="spell-item gravity" type="button" data-spell-select="Gravity" aria-pressed="false"><span>◉</span><div><strong>GRAVITY <i class="spell-key">4</i></strong><small>Pull props into a vortex</small></div></button>
+    <button class="spell-item chaos" type="button" data-spell-select="Chaos" aria-pressed="false"><span>✶</span><div><strong>CHAOS <i class="spell-key">5</i></strong><small>Unleash a prismatic blast</small></div></button>
   </div></section>
   <section class="last-cast"><span class="eyebrow">LAST SPELL</span><strong id="last-spell">No spell cast yet</strong></section>
   <div class="aside-foot">SPELL LAB <span>·</span> VERTICAL SLICE 01</div>
