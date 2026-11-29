@@ -24,7 +24,8 @@ export function applySiegeBlast(siege, point, radius = SIEGE_RULES.blastRadius, 
   }
 
   const killed = [];
-  for (const unit of [...siege.attackers, ...siege.defenders]) {
+  const units = Array.isArray(siege.units) ? siege.units : [...siege.attackers, ...siege.defenders];
+  for (const unit of units) {
     if (!unit.alive) continue;
     const position = unit.group?.position || unit.position;
     if (!position) continue;
