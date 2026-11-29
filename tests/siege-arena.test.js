@@ -32,11 +32,23 @@ test('the siege arena fields 160 blue soldiers against 1,000 red soldiers in den
   assert.equal(arena.defenders.length / arena.attackers.length, 6.25);
   assert.equal(game.siege.fallbackCrowd.parent, game.scene);
   assert.equal(game.scene.getObjectByName('SiegeFallbackInstancedCrowd'), game.siege.fallbackCrowd);
+  const redFallbackBodies = game.siege.fallbackCrowd.getObjectByName('SiegeFallbackBodiesRed');
+  assert.ok(redFallbackBodies?.isInstancedMesh);
+  assert.equal(redFallbackBodies.count, 1000,
+    'the complete red army must be visible while the detailed soldier model is loading');
   assert.ok([...arena.attackers, ...arena.defenders].every(unit => unit.group.children.length === 0),
     'the mass ranks must stay as light logical transforms before soldier-model loading');
   assert.equal(game.siege.attackers, arena.attackers);
   assert.equal(game.siege.defenders, arena.defenders);
   assert.equal(game.siege.defenseAssets, arena.defenseAssets);
+  for (const asset of arena.defenseAssets) {
+    const nearestSoldier = Math.min(...arena.defenders.map(unit =>
+      Math.hypot(unit.group.position.x - asset.group.position.x,
+        unit.group.position.z - asset.group.position.z)
+    ));
+    assert.ok(nearestSoldier > 7,
+      'flanking defensive structures must not be hidden inside the dense red ranks');
+  }
   assert.ok(arena.terrain.geometry.attributes.position.count > 20000);
   assert.ok(game.meadowTerrainMeshes.includes(arena.terrain));
   assert.ok(arena.attackers.every(unit => unit.alive && unit.group.parent === game.scene));
