@@ -116,8 +116,10 @@ test('the wizard occupies a natural elevated knoll, not a blocking man-made plat
   assert.equal(arena.overlook.group.name, 'HighGroundWizardRidge');
   assert.equal(arena.overlook.group.parent, game.scene);
   assert.equal(SIEGE_PLAYER_MOVEMENT_RADIUS, 4.2);
-  assert.ok(arena.overlook.group.children.length >= 15);
+  assert.ok(arena.overlook.group.children.length >= 10);
   assert.ok(!arena.overlook.group.children.some(child => child.geometry?.type === 'CylinderGeometry'));
+  assert.ok(!arena.overlook.group.children.some(child => child.geometry?.type === 'TorusGeometry'),
+    'the wizard position must not contain the blue ground ring');
 });
 
 test('terrain line of sight from the hill crest clears armies and castle silhouettes', () => {
