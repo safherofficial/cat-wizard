@@ -4,7 +4,8 @@ import { SpellVFX } from './spell-vfx.js';
 import { clone as cloneSkinnedModel } from 'three/addons/utils/SkeletonUtils.js';
 import { buildLighting as buildArtLighting, buildArena as buildArtArena, animateWorld } from './world-art.js';
 import { recognizeGesture } from './gesture.js';
-import { FIREBALL_TRAJECTORY, ballisticPositionAt, createFireballDirection, findNearestSphereHit, launchElevationFromCameraPitch } from './fireball-trajectory.js';
+import { FIREBALL_TRAJECTORY, ballisticPositionAt, findNearestSphereHit } from './fireball-trajectory.js';
+import { glyphScreenCenter, normalizedDeviceCoordinates, ballisticLaunchToTarget } from './fireball-aim.js';
 import { createFireballVisual, updateFireballVisual } from './fireball-visual.js';
 import { FIREBALL_BURN, advanceFireBurnState, createFireBurnState, findFireSpreadTarget, isFireballCombustible } from './fireball-mechanics.js';
 import { cameraRelativeMovement } from './camera-controls.js';
@@ -52,9 +53,12 @@ class FrogWizardGame {
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#83d1ed');
     this.scene.fog = new THREE.Fog('#b9e2e8',420,980);
-    this.camera = new THREE.PerspectiveCamera(48,1,.1,1080);
-    this.camera.position.set(0,20,20);
+    this.camera = new THREE.PerspectiveCamera(48,1,.08,840);
+    this.camera.rotation.order = 'YXZ';
+    this.scene.add(this.camera);
     this.cameraLook = new THREE.Vector3(0,0,-2);
+    this.firstPersonMode = true;
+    this.aimRaycaster = new THREE.Raycaster();
     // Orbit defaults reproduce the existing follow-camera framing.
     this.cameraYaw = 0;
     this.cameraPitch = Math.atan2(6.05,10.25);
@@ -64,8 +68,9 @@ class FrogWizardGame {
     this.cameraSensitivity = .0042;
     this.cameraPitchLimits = { min: THREE.MathUtils.degToRad(14), max: THREE.MathUtils.degToRad(66) };
     this.camera.lookAt(this.cameraLook);
-    this.renderer = new THREE.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1,1.25));
+    this.renderer = new THREE.WebGLRenderer({canvas,antialias:false,powerPreference:'high-performance'});
+    // Render slightly below native pixel density to keep the large meadow smooth on desktop GPUs.
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1,1) * .85);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = .92;
@@ -101,6 +106,7 @@ class FrogWizardGame {
     this.buildArena();
     this.worldStreamer = new WorldStreamer(this.scene);
     this.buildPlayer();
+    this.buildFirstPersonGear();
     this.worldStreamer.update(this.player.position.x,this.player.position.z);
     this.player.position.y=this.worldStreamer.getHeightAt(this.player.position.x,this.player.position.z)+.09;
     this.worldHudElapsed=0;
@@ -155,6 +161,8 @@ class FrogWizardGame {
     this.player.name = 'MainCharacterPlayer';
     this.player.position.set(0, 0, 5.2);
     this.scene.add(this.player);
+    // The protagonist remains the gameplay/collision anchor but is not rendered in POV.
+    this.player.visible = false;
     this.addShadow(this.player, .9, .42, .25);
     this.playerCollisionRadius = .62;
     this.characterRoot = new THREE.Group();
@@ -172,7 +180,111 @@ class FrogWizardGame {
     this.modelLoadInFlight = false;
     this.loadingCompletionPending = false;
 
-    this.loadMainCharacterModel();
+    if (this.firstPersonMode) {
+      // The third-person rig is deliberately not loaded in POV; this avoids
+      // downloading and animating a character that is never rendered.
+      this.modelLoadState = 'ready';
+      this.loadingCompletionPending = true;
+      const title = document.getElementById('loading-title');
+      const caption = document.getElementById('loading-caption');
+      if (title) title.textContent = 'Spellbook and staff ready';
+      if (caption) caption.textContent = 'Preparing the enchanted meadow';
+      this.setLoadingProgress(100);
+    } else {
+      this.loadMainCharacterModel();
+    }
+  }
+
+  buildFirstPersonGear() {
+    const rig = new THREE.Group();
+    rig.name = 'FirstPersonWandAndSpellbook';
+    this.camera.add(rig);
+    this.firstPersonRig = rig;
+
+    const wood = new THREE.MeshStandardMaterial({ color: '#765039', roughness: .78 });
+    const woodLight = new THREE.MeshStandardMaterial({ color: '#b17b4b', roughness: .62 });
+    const gold = new THREE.MeshStandardMaterial({ color: '#d9ad61', metalness: .72, roughness: .3 });
+    const crystal = new THREE.MeshStandardMaterial({
+      color: '#ffb05c', emissive: '#e65b1c', emissiveIntensity: 1.15,
+      roughness: .22, metalness: .12
+    });
+    const leather = new THREE.MeshStandardMaterial({ color: '#493b34', roughness: .86 });
+    const page = new THREE.MeshStandardMaterial({ color: '#f0dfb8', roughness: .94, side: THREE.DoubleSide });
+    const ink = new THREE.MeshBasicMaterial({ color: '#a66f42' });
+
+    // Staff held in the lower-right of the view; its crystal is the launch point.
+    const staff = new THREE.Group();
+    staff.position.set(.52, -1.23, -1.42);
+    staff.rotation.z = .19;
+    staff.rotation.x = -.035;
+    rig.add(staff);
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(.032, .052, 1.58, 10), wood);
+    shaft.position.y = .76;
+    staff.add(shaft);
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(.054, .061, .31, 10), woodLight);
+    grip.position.set(0, .34, 0);
+    staff.add(grip);
+    for (const y of [.14, .52, 1.28, 1.43]) {
+      const band = new THREE.Mesh(new THREE.TorusGeometry(y < .6 ? .055 : .045, .012, 7, 20), gold);
+      band.rotation.x = Math.PI / 2;
+      band.position.y = y;
+      staff.add(band);
+    }
+    const crown = new THREE.Group();
+    crown.position.y = 1.56;
+    staff.add(crown);
+    const orb = new THREE.Mesh(new THREE.DodecahedronGeometry(.105, 1), crystal);
+    crown.add(orb);
+    for (const rotation of [[0,0,0],[Math.PI/2,0,0],[0,Math.PI/2,0]]) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(.14, .012, 7, 24), gold);
+      ring.rotation.set(...rotation);
+      crown.add(ring);
+    }
+    const tipSigil = new THREE.Mesh(new THREE.OctahedronGeometry(.035), gold);
+    tipSigil.position.set(0, .19, 0);
+    crown.add(tipSigil);
+    this.staffTipLocal = new THREE.Vector3(0, 1.56, 0)
+      .applyEuler(staff.rotation)
+      .add(staff.position);
+
+    // Open spellbook held in the lower-left, kept below the aiming area.
+    const book = new THREE.Group();
+    book.position.set(-.43, -.40, -1.22);
+    book.rotation.set(-.28, .04, .1);
+    rig.add(book);
+    const cover = new THREE.Mesh(new THREE.BoxGeometry(.78, .54, .055), leather);
+    cover.position.z = -.055;
+    book.add(cover);
+    const backCover = new THREE.Mesh(new THREE.BoxGeometry(.8, .56, .025), gold);
+    backCover.position.z = -.088;
+    book.add(backCover);
+    const leftPage = new THREE.Mesh(new THREE.PlaneGeometry(.355, .465), page);
+    leftPage.position.set(-.18, 0, -.006);
+    leftPage.rotation.y = .12;
+    book.add(leftPage);
+    const rightPage = new THREE.Mesh(new THREE.PlaneGeometry(.355, .465), page);
+    rightPage.position.set(.18, 0, -.006);
+    rightPage.rotation.y = -.12;
+    book.add(rightPage);
+    const spine = new THREE.Mesh(new THREE.BoxGeometry(.035, .5, .075), woodLight);
+    spine.position.z = -.01;
+    book.add(spine);
+    for (const side of [-1, 1]) {
+      for (let line = 0; line < 4; line++) {
+        const rule = new THREE.Mesh(new THREE.BoxGeometry(.22 - line * .012, .006, .003), ink);
+        rule.position.set(side * .18, .105 - line * .055, .012);
+        book.add(rule);
+      }
+      const rune = new THREE.Mesh(new THREE.OctahedronGeometry(.035), gold);
+      rune.position.set(side * .18, -.145, .014);
+      book.add(rune);
+    }
+
+    rig.traverse(object => {
+      if (!object.isMesh) return;
+      object.castShadow = false;
+      object.receiveShadow = false;
+    });
   }
 
   loadMainCharacterModel() {
@@ -551,7 +663,7 @@ class FrogWizardGame {
     this.canvas.classList.remove('drawing-spell');
     const validFireballGlyph = recognition?.spell === 'Fireball';
     this.restore = { from: this.timeScale, elapsed: 0, duration: 0.25 };
-    if (validFireballGlyph) this.launchFireball();
+    if (validFireballGlyph) this.launchFireball(this.gesturePoints);
     else this.status('Glyph not recognised · draw and close the Fireball circle');
     this.gesturePoints = [];
     window.setTimeout(() => this.clearGlyphDrawing(), 220);
@@ -585,19 +697,59 @@ class FrogWizardGame {
     }
   }
 
-  launchFireball() {
-    // Character local +Z is the forward axis, matching the model rotation
-    // calculated from the existing camera-relative movement controls.
-    const yaw = Number.isFinite(this.characterRoot?.rotation.y)
-      ? this.characterRoot.rotation.y
-      : 0;
-    const elevation = launchElevationFromCameraPitch(this.cameraPitch);
-    const values = createFireballDirection(yaw, elevation);
-    const direction = new THREE.Vector3(values.x, values.y, values.z).normalize();
-    const forward = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw)).normalize();
-    const origin = this.player.position.clone();
-    origin.y += FIREBALL_TRAJECTORY.spawnHeight;
-    origin.addScaledVector(forward, FIREBALL_TRAJECTORY.spawnForwardOffset);
+  launchFireball(glyphPoints = []) {
+    const rect = this.canvas.getBoundingClientRect();
+    const center = glyphScreenCenter(glyphPoints);
+    if (!center || rect.width <= 0 || rect.height <= 0) {
+      this.status('Fireball aim unavailable · draw the circle inside the view');
+      return false;
+    }
+
+    // The centre of the drawn circle becomes a camera ray. Moving the glyph
+    // anywhere over the visible meadow therefore changes the actual 3D target.
+    const ndc = normalizedDeviceCoordinates(center, {
+      left: 0, top: 0, width: rect.width, height: rect.height
+    });
+    this.camera.updateMatrixWorld(true);
+    this.aimRaycaster.setFromCamera(new THREE.Vector2(ndc.x, ndc.y), this.camera);
+    const ray = this.aimRaycaster.ray;
+    let aimDistance = FIREBALL_TRAJECTORY.speed * FIREBALL_TRAJECTORY.maxDuration * .88;
+
+    // When the ray points down, find where it meets the streamed terrain.
+    // Rays toward the skyline use a bounded forward point instead.
+    if (ray.direction.y < -.035) {
+      let estimate = (this.worldStreamer.getHeightAt(ray.origin.x, ray.origin.z) - ray.origin.y) / ray.direction.y;
+      if (Number.isFinite(estimate) && estimate > 0) {
+        for (let iteration = 0; iteration < 4; iteration++) {
+          const x = ray.origin.x + ray.direction.x * estimate;
+          const z = ray.origin.z + ray.direction.z * estimate;
+          estimate = (this.worldStreamer.getHeightAt(x, z) - ray.origin.y) / ray.direction.y;
+        }
+        if (Number.isFinite(estimate) && estimate > 0) {
+          aimDistance = THREE.MathUtils.clamp(
+            estimate, 8,
+            FIREBALL_TRAJECTORY.speed * FIREBALL_TRAJECTORY.maxDuration * .88
+          );
+        }
+      }
+    }
+
+    const aimPoint = ray.origin.clone().addScaledVector(ray.direction, aimDistance);
+    const origin = this.camera.localToWorld(this.staffTipLocal.clone());
+    // Compensate gravity so the ballistic arc reaches the point under the glyph,
+    // rather than falling short of it when the screen ray intersects the ground.
+    const launch = ballisticLaunchToTarget(
+      origin, aimPoint, FIREBALL_TRAJECTORY.speed,
+      FIREBALL_TRAJECTORY.gravity, FIREBALL_TRAJECTORY.maxDuration
+    );
+    if (!launch) {
+      this.status('Fireball aim unavailable · try drawing the circle again');
+      return false;
+    }
+    const direction = new THREE.Vector3(
+      launch.direction.x, launch.direction.y, launch.direction.z
+    );
+    const elevation = Math.atan2(direction.y, Math.hypot(direction.x, direction.z));
 
     const orb = createFireballVisual(THREE, this.glowTexture);
     orb.scale.setScalar(0.9);
@@ -611,15 +763,14 @@ class FrogWizardGame {
       object: orb,
       origin: origin.clone(),
       direction: direction.clone(),
-      speed: FIREBALL_TRAJECTORY.speed,
+      speed: launch.speed,
       gravity: FIREBALL_TRAJECTORY.gravity,
-      maxDuration: FIREBALL_TRAJECTORY.maxDuration,
-      duration: FIREBALL_TRAJECTORY.maxDuration,
+      maxDuration: launch.flightTime,
+      duration: launch.flightTime,
       trail,
       age: 0
     });
 
-    this.playFrogAnimation('Cast', { once: true, fade: 0.13 });
     this.castCount++;
     this.lastSpell = 'Fireball';
     this.status('Fireball launched · arc ' + Math.round(THREE.MathUtils.radToDeg(elevation)) + '°');
@@ -872,7 +1023,7 @@ class FrogWizardGame {
     const m = new THREE.Vector2(worldMove.x, worldMove.z);
     if (m.lengthSq() > 1) m.normalize();
     const targetSpeed=this.keys.has('shift')?7:5.2;
-    this.playerMove.lerp(m.multiplyScalar(targetSpeed),1-Math.exp(-dt*12));
+    this.playerMove.lerp(m.multiplyScalar(targetSpeed),1-Math.exp(-dt*24));
 
     // The world uses metric coordinates: 1 unit = 1 metre, with a circular 30 km radius.
     let nextX=this.player.position.x+this.playerMove.x*dt;
@@ -914,7 +1065,7 @@ class FrogWizardGame {
     }
     this.worldStreamer.update(this.player.position.x,this.player.position.z);
     this.player.position.y=this.worldStreamer.getHeightAt(this.player.position.x,this.player.position.z)+.09;
-    if (this.characterRoot) {
+    if (this.characterRoot && !this.firstPersonMode) {
       const moving = this.playerMove.length() > .24;
       if (moving) this.characterRoot.rotation.y = Math.atan2(this.playerMove.x, this.playerMove.y);
       if (this.frogMixer) {
@@ -959,8 +1110,9 @@ class FrogWizardGame {
       effect.age += dt;
       const progress = clamp(effect.age / effect.duration, 0, 1);
       if (effect.kind === 'fire') {
+        const sampleAge = Math.min(effect.age, effect.maxDuration);
         const previous = effect.object.position.clone();
-        const values = ballisticPositionAt(effect.origin, effect.direction, effect.speed, effect.gravity, effect.age);
+        const values = ballisticPositionAt(effect.origin, effect.direction, effect.speed, effect.gravity, sampleAge);
         const next = new THREE.Vector3(values.x, values.y, values.z);
         const collision = this.findFireballImpact(previous, next);
         const groundHeight = this.worldStreamer.getHeightAt(next.x, next.z) + FIREBALL_TRAJECTORY.groundClearance;
@@ -975,13 +1127,13 @@ class FrogWizardGame {
         effect.object.position.copy(visualPosition);
         const tangent = new THREE.Vector3(
           effect.direction.x * effect.speed,
-          effect.direction.y * effect.speed - effect.gravity * effect.age,
+          effect.direction.y * effect.speed - effect.gravity * sampleAge,
           effect.direction.z * effect.speed
         );
         if (tangent.lengthSq() > 1e-8) {
           effect.object.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1), tangent.normalize());
         }
-        updateFireballVisual(THREE, effect.object, effect.age);
+        updateFireballVisual(THREE, effect.object, sampleAge);
         effect.trail?.setPosition(visualPosition);
         if (impactPoint) {
           effect.trail?.finish();
@@ -1021,7 +1173,7 @@ class FrogWizardGame {
     }
   }
 
-  updateCamera(realDt){if(this.frogMixer)this.frogMixer.update(realDt*this.timeScale);animateWorld(this,realDt);}
+  updateCamera(realDt){if(this.frogMixer&&!this.firstPersonMode)this.frogMixer.update(realDt*this.timeScale);animateWorld(this,realDt);}
 
   frame(){
     // Preserve elapsed time on low-refresh devices while keeping simulation
@@ -1048,7 +1200,9 @@ class FrogWizardGame {
     this.worldHudElapsed+=frameDelta;
     if(this.worldHudElapsed>=.2){this.worldHudElapsed=0;this.updateWorldReadout();}
     this.renderer.render(this.scene,this.camera);
-    if (this.loadingCompletionPending && this.frogModel && this.frogRoot?.parent === this.player) {
+    if (this.loadingCompletionPending && (
+      this.firstPersonMode || (this.frogModel && this.frogRoot?.parent === this.player)
+    )) {
       this.loadingCompletionPending = false;
       this.modelLoadState = 'ready';
       document.getElementById('loading-screen')?.classList.add('loaded');
@@ -1060,6 +1214,7 @@ class FrogWizardGame {
     this.clock.dispose();
     this.glowTexture.dispose();
     this.spellVFX.dispose();
+    if(this.firstPersonRig){this.camera.remove(this.firstPersonRig);disposeObjectTree(this.firstPersonRig);}
     this.clearGlyphDrawing();
     this.worldStreamer?.dispose();
     if(this.frogRoot)disposeObjectTree(this.frogRoot);

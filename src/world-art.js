@@ -2,10 +2,10 @@ import * as THREE from 'three';
 import { buildMeadowArena, animateMeadow } from './meadow-art.js';
 
 export function buildLighting(g){
-  g.scene.background=new THREE.Color('#83d1ed');g.scene.fog=new THREE.Fog('#b9e2e8',420,980);
+  g.scene.background=new THREE.Color('#83d1ed');g.scene.fog=new THREE.Fog('#b9e2e8',280,760);
   g.scene.add(new THREE.HemisphereLight('#e5fbff','#6f8d62',1.25));
   const sun=new THREE.DirectionalLight('#fff0cf',2.05);sun.position.set(-42,72,32);sun.castShadow=true;
-  sun.shadow.mapSize.set(1024,1024);Object.assign(sun.shadow.camera,{left:-48,right:48,top:48,bottom:-48,near:.5,far:180});
+  sun.shadow.mapSize.set(512,512);Object.assign(sun.shadow.camera,{left:-48,right:48,top:48,bottom:-48,near:.5,far:180});
   sun.shadow.bias=-.00018;sun.shadow.normalBias=.025;g.scene.add(sun);g.sunLight=sun;
   const fill=new THREE.DirectionalLight('#b7e9ff',.38);fill.position.set(13,10,-12);g.scene.add(fill);
   [[-9,-4,'#ffb36b'],[0,-5,'#79e5df'],[9,3,'#9b8cff'],[-8,5,'#f08ca4'],[8,-5,'#9ce5a2']].forEach(([x,z,c])=>{
