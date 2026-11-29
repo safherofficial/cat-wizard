@@ -16,8 +16,9 @@ Frog Wizard runs natively in the browser on **Three.js 0.187.0** with **Vite 8.4
 - Fireball launches from the staff toward the nearest visible surface under the glyph-centre camera ray. Gravity compensation keeps the projectile on that target; swept collisions stop it at the first prop, tree, rock, landmark or ground impact.
 - World time slows to 15% during glyph drawing and eases back over 250 ms after release or cancellation.
 - Fireball has layered procedural flames, embers, a moving particle trail and an impact burst. VFX textures are generated locally at runtime; no paid assets or remote effect services are required.
+- A large storybook medieval castle beyond the river, built from 11 independently destructible sections: four towers, curtain walls, a gatehouse and a central keep. Fireballs can breach individual sections; stone chunks burst outward when a section collapses.
 - Destructible crates, barrels, vases and stone props with knockback, fire damage and debris.
-- No combat enemies: the meadow is a free-play destruction playground with 12 breakable props.
+- No combat enemies: the meadow is a free-play destruction playground with 23 breakable targets across the clearing and castle.
 - Responsive browser HUD and fullscreen mode.
 
 ## Main character source and runtime asset

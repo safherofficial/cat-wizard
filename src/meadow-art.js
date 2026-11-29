@@ -1043,7 +1043,7 @@ export function buildMeadowArena(game){
 
   addWater(game);
   const hillMat=new THREE.MeshStandardMaterial({color:'#8eaf78',roughness:1,flatShading:true});
-  [[-17,-13,7,4,8],[0,-18,11,5,7],[18,-14,8,4,9],[-22,0,7,6,8],[24,3,8,5,8]].forEach(([x,z,sx,sy,sz])=>{
+  [[-17,-13,7,4,8],[18,-14,8,4,9],[-22,0,7,6,8],[24,3,8,5,8]].forEach(([x,z,sx,sy,sz])=>{
     const hill=new THREE.Mesh(new THREE.IcosahedronGeometry(1,2),hillMat);
     hill.position.set(x,sy*.35,z);hill.scale.set(sx,sy,sz);hill.receiveShadow=true;game.scene.add(hill);
   });
