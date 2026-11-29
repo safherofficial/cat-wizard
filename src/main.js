@@ -1068,12 +1068,7 @@ class FrogWizardGame {
       ...this.props.filter(prop => !prop.destroyed).map(prop => prop.group),
       ...(this.siege ? this.siege.units
         .filter(unit => unit.alive && unit.visual).map(unit => unit.group) : []),
-      ...(this.siege ? [
-        this.siege.fallbackCrowd,
-        ...this.scene.children.filter(object =>
-          object.isInstancedMesh && object.name.startsWith('SiegeCrowdLOD_')
-        )
-      ] : [])
+
     ].filter(object => object?.isObject3D && object.visible !== false);
     const meshHit = this.aimRaycaster.intersectObjects(targets, true)
       .find(intersection => intersection.distance > .45 && intersection.distance <= maxAimDistance);
