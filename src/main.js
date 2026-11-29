@@ -8,6 +8,7 @@ import { appendGestureEventPoints } from './gesture-input.js';
 import { createFireballVisual, updateFireballVisual } from './fireball-visual.js';
 import { FIREBALL_BURN, advanceFireBurnState, createFireBurnState, findFireSpreadTarget, isFireballCombustible } from './fireball-mechanics.js';
 import { gestureAimScreenPoint } from './spell-targeting.js';
+import { smoothSpellPath, writeSpellRibbonVertices } from './spell-trail.js';
 import { cameraRelativeMovement } from './camera-controls.js';
 import { disableSkinnedMeshFrustumCulling, forceOpaqueCharacterMaterials } from './character-rendering.js';
 import { WorldStreamer, WORLD_RADIUS_METERS } from './world-stream.js';
@@ -47,6 +48,24 @@ function createGlowTexture(){
   return texture;
 }
 
+function createSpellTrailTexture(){
+  const canvas=document.createElement('canvas');
+  canvas.width=canvas.height=128;
+  const context=canvas.getContext('2d');
+  const gradient=context.createRadialGradient(64,64,0,64,64,64);
+  gradient.addColorStop(0,'rgba(255,255,255,1)');
+  gradient.addColorStop(.16,'rgba(213,250,255,.95)');
+  gradient.addColorStop(.38,'rgba(91,211,255,.48)');
+  gradient.addColorStop(1,'rgba(51,170,255,0)');
+  context.fillStyle=gradient;
+  context.fillRect(0,0,128,128);
+  const texture=new THREE.CanvasTexture(canvas);
+  texture.colorSpace=THREE.SRGBColorSpace;
+  texture.minFilter=THREE.LinearFilter;
+  texture.magFilter=THREE.LinearFilter;
+  return texture;
+}
+
 class FrogWizardGame {
   constructor(canvas) {
     this.canvas = canvas;
@@ -75,6 +94,7 @@ class FrogWizardGame {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.glowTexture=createGlowTexture();
+    this.spellTrailTexture=createSpellTrailTexture();
 
     this.clock = new THREE.Timer();
     this.clock.connect(document);
@@ -84,7 +104,11 @@ class FrogWizardGame {
     this.effects = [];
     this.debris = [];
     this.stroke = [];
-    this.strokeLine = null;
+    this.strokeWorldPoints = [];
+    this.strokeLayers = [];
+    this.strokeTip = null;
+    this.strokeDirty = false;
+    this.strokeCapacity = 128;
     this.spellPointer = null;
     this.cameraPointer = null;
     this.cameraLastPointer = null;
@@ -478,10 +502,11 @@ class FrogWizardGame {
       if (this.spellPointer === null) {
         this.spellPointer = e.pointerId;
         this.stroke = [{ x: e.clientX, y: e.clientY }];
+        this.strokeWorldPoints = [];
+        this.strokeDirty = true;
         this.canvas.classList.add('drawing-spell');
         this.timeScale = .15;
         this.restore = null;
-        this.drawStroke();
         this.status('Time slowed · draw your glyph around the target');
         this.canvas.setPointerCapture(e.pointerId);
         e.preventDefault();
@@ -518,7 +543,9 @@ class FrogWizardGame {
           : e.pointerType === 'pen' ? .9
           : 1.8;
         if (appendGestureEventPoints(this.stroke, e, { minDistance }) > 0) {
-          this.drawStroke();
+          // Coalesce visual work to the next render frame instead of rebuilding
+          // the 3D trail for every hardware pointer event.
+          this.strokeDirty = true;
         }
         e.preventDefault();
       }
@@ -541,8 +568,10 @@ class FrogWizardGame {
         if (termination === 'complete') {
           // pointerup can carry the last few pixels after the last pointermove.
           if (appendGestureEventPoints(this.stroke, e, { minDistance: .1, forceFinal: true }) > 0) {
-            this.drawStroke();
+            this.strokeDirty = true;
           }
+          // Flush the final position before completeGesture clears the trail.
+          this.drawStroke();
           this.completeGesture();
         } else if (termination === 'cancel') {
           this.cancelGesture(e.type);
@@ -598,62 +627,140 @@ class FrogWizardGame {
     return hit;
   }
 
+  createStrokeGeometry(capacity) {
+    const geometry = new THREE.BufferGeometry();
+    const positions = new THREE.BufferAttribute(new Float32Array(capacity * 2 * 3), 3);
+    positions.setUsage(THREE.DynamicDrawUsage);
+    geometry.setAttribute('position', positions);
+
+    // Every centerline point contributes two ribbon vertices. The index buffer
+    // is allocated once per capacity and reused for all subsequent frames.
+    const indices = new Uint32Array(Math.max(0, capacity - 1) * 6);
+    for (let index = 0; index < capacity - 1; index++) {
+      const a = index * 2;
+      const b = a + 1;
+      const c = a + 2;
+      const d = a + 3;
+      const offset = index * 6;
+      indices[offset] = a;
+      indices[offset + 1] = b;
+      indices[offset + 2] = c;
+      indices[offset + 3] = b;
+      indices[offset + 4] = d;
+      indices[offset + 5] = c;
+    }
+    geometry.setIndex(new THREE.BufferAttribute(indices, 1));
+    geometry.setDrawRange(0, 0);
+    return geometry;
+  }
+
+  createStrokeLayer(color, opacity, halfWidth, heightOffset) {
+    const mesh = new THREE.Mesh(
+      this.createStrokeGeometry(this.strokeCapacity),
+      new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        toneMapped: false
+      })
+    );
+    mesh.name = 'SpellGestureTrail';
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 12;
+    this.scene.add(mesh);
+    return { mesh, halfWidth, heightOffset };
+  }
+
+  ensureStrokeVisuals() {
+    if (this.strokeLayers.length) return;
+    this.strokeCapacity = Math.max(128, this.strokeCapacity || 0);
+    this.strokeLayers = [
+      this.createStrokeLayer('#38caff', .2, .115, .002),
+      this.createStrokeLayer('#75e4ff', .48, .058, .018),
+      this.createStrokeLayer('#f5fdff', .94, .022, .034)
+    ];
+
+    this.strokeTip = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: this.spellTrailTexture,
+      color: '#a8edff',
+      transparent: true,
+      opacity: .98,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false
+    }));
+    this.strokeTip.name = 'SpellGestureTrailTip';
+    this.strokeTip.renderOrder = 13;
+    this.scene.add(this.strokeTip);
+  }
+
+  ensureStrokeCapacity(pointCount) {
+    if (pointCount <= this.strokeCapacity) return;
+    const nextCapacity = Math.max(pointCount, this.strokeCapacity * 2);
+    for (const layer of this.strokeLayers) {
+      const previous = layer.mesh.geometry;
+      layer.mesh.geometry = this.createStrokeGeometry(nextCapacity);
+      previous.dispose();
+    }
+    this.strokeCapacity = nextCapacity;
+  }
+
   drawStroke() {
-    if (!this.strokeLine) {
-      this.strokeCapacity = 128;
-      this.strokeRenderedPoints = 0;
-      const geometry = new THREE.BufferGeometry();
-      const positions = new THREE.BufferAttribute(new Float32Array(this.strokeCapacity * 3), 3);
-      positions.setUsage(THREE.DynamicDrawUsage);
-      geometry.setAttribute('position', positions);
-      geometry.setDrawRange(0, 0);
+    if (!this.stroke.length) return;
 
-      this.strokeLine = new THREE.Line(
-        geometry,
-        new THREE.LineBasicMaterial({ color: '#bcefff', transparent: true, opacity: .95 })
+    // Project each raw input sample once. The recognizer keeps the original
+    // screen-space points; smoothing is confined to the rendered trail.
+    for (let index = this.strokeWorldPoints.length; index < this.stroke.length; index++) {
+      this.strokeWorldPoints.push(this.screenToWorld(this.stroke[index]));
+    }
+
+    const smoothPoints = smoothSpellPath(this.strokeWorldPoints, 3);
+    if (!smoothPoints.length) return;
+    this.ensureStrokeVisuals();
+    this.ensureStrokeCapacity(smoothPoints.length);
+
+    for (const layer of this.strokeLayers) {
+      const geometry = layer.mesh.geometry;
+      const positions = geometry.getAttribute('position');
+      writeSpellRibbonVertices(
+        smoothPoints,
+        positions.array,
+        layer.halfWidth,
+        layer.heightOffset
       );
-      this.strokeLine.frustumCulled = false;
-      this.scene.add(this.strokeLine);
-    }
-
-    const geometry = this.strokeLine.geometry;
-    if (this.stroke.length > this.strokeCapacity) {
-      const nextCapacity = Math.max(this.stroke.length, this.strokeCapacity * 2);
-      const previous = geometry.getAttribute('position');
-      const expanded = new Float32Array(nextCapacity * 3);
-      expanded.set(previous.array);
-      const positions = new THREE.BufferAttribute(expanded, 3);
-      positions.setUsage(THREE.DynamicDrawUsage);
-      geometry.setAttribute('position', positions);
-      this.strokeCapacity = nextCapacity;
-    }
-
-    const positions = geometry.getAttribute('position');
-    for (let index = this.strokeRenderedPoints; index < this.stroke.length; index++) {
-      const worldPoint = this.screenToWorld(this.stroke[index]);
-      positions.setXYZ(index, worldPoint.x, worldPoint.y, worldPoint.z);
-    }
-
-    if (this.stroke.length > this.strokeRenderedPoints) {
       positions.needsUpdate = true;
-      geometry.setDrawRange(0, this.stroke.length);
-      this.strokeRenderedPoints = this.stroke.length;
+      geometry.setDrawRange(0, Math.max(0, (smoothPoints.length - 1) * 6));
     }
 
+    if (this.strokeTip) {
+      const tip = smoothPoints.at(-1);
+      this.strokeTip.position.set(tip.x, tip.y + .09, tip.z);
+      const pulse = .33 + Math.sin(this.worldTime * 10) * .035;
+      this.strokeTip.scale.set(pulse, pulse, 1);
+    }
     this.updateAimPreview();
   }
 
   clearGestureStroke() {
-    if (this.strokeLine) {
-      this.scene.remove(this.strokeLine);
-      this.strokeLine.geometry.dispose();
-      this.strokeLine.material.dispose();
-      this.strokeLine = null;
+    for (const layer of this.strokeLayers) {
+      this.scene.remove(layer.mesh);
+      layer.mesh.geometry.dispose();
+      layer.mesh.material.dispose();
+    }
+    this.strokeLayers = [];
+    if (this.strokeTip) {
+      this.scene.remove(this.strokeTip);
+      this.strokeTip.material.dispose();
+      this.strokeTip = null;
     }
     this.stroke = [];
+    this.strokeWorldPoints = [];
+    this.strokeDirty = false;
     this.canvas.classList.remove('drawing-spell');
-    this.strokeCapacity = 0;
-    this.strokeRenderedPoints = 0;
+    this.strokeCapacity = 128;
     if (this.aimPreview) this.aimPreview.visible = false;
   }
 
@@ -682,7 +789,7 @@ class FrogWizardGame {
   }
 
   cancelGesture(reason = 'cancelled') {
-    const active = this.spellPointer !== null || this.stroke.length > 0 || this.strokeLine !== null;
+    const active = this.spellPointer !== null || this.stroke.length > 0 || this.strokeLayers.length > 0 || this.strokeTip !== null;
     if (!active) return false;
 
     this.spellPointer = null;
@@ -696,7 +803,7 @@ class FrogWizardGame {
   }
 
   cast(spell,target,confidence) {
-    this.playFrogAnimation('Cast',{once:true,fade:.08});
+    this.playFrogAnimation('Cast',{once:true,fade:.13});
     this.castCount++;this.lastSpell=SPELLS[spell].name;this.status(this.lastSpell+' cast · '+Math.round(confidence*100)+'% match');this.updateHud();
     if(spell==='Fireball'){
       const orb=createFireballVisual(THREE,this.glowTexture);
@@ -1037,7 +1144,11 @@ class FrogWizardGame {
   updateEffects(dt){
     for(let i=this.effects.length-1;i>=0;i--){const e=this.effects[i];e.age+=dt;const t=clamp(e.age/e.duration,0,1);
       if(e.kind==='fire'){
-        e.object.position.copy(e.start).lerp(e.target,t);
+        // A quick ease-out and a modest arc make the projectile feel launched,
+        // rather than linearly slid from the wizard to the target.
+        const travel = 1 - Math.pow(1 - t, 3);
+        e.object.position.copy(e.start).lerp(e.target, travel);
+        e.object.position.y += Math.sin(Math.PI * t) * .28;
         updateFireballVisual(THREE,e.object,e.age);
         const trailStep=Math.floor(e.age*18);
         if(trailStep!==e.lastTrail){e.lastTrail=trailStep;this.burst(e.object.position,'#ffad5c',2,.28);}
@@ -1082,6 +1193,14 @@ class FrogWizardGame {
       this.updateEffects(dt);
     }
     this.updateCamera(frameDelta);
+    if (this.strokeDirty && this.spellPointer !== null) {
+      this.strokeDirty = false;
+      this.drawStroke();
+    }
+    if (this.strokeTip) {
+      const pulse = .33 + Math.sin(this.worldTime * 10) * .035;
+      this.strokeTip.scale.set(pulse, pulse, 1);
+    }
     this.worldHudElapsed+=frameDelta;
     if(this.worldHudElapsed>=.2){this.worldHudElapsed=0;this.updateWorldReadout();}
     this.renderer.render(this.scene,this.camera);
@@ -1096,6 +1215,8 @@ class FrogWizardGame {
     this.resizeObserver.disconnect();
     this.clock.dispose();
     this.glowTexture.dispose();
+    this.spellTrailTexture.dispose();
+    this.clearGestureStroke();
     this.worldStreamer?.dispose();
     if (this.aimPreview) disposeObjectTree(this.aimPreview);
     if(this.frogRoot)disposeObjectTree(this.frogRoot);
