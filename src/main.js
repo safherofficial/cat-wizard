@@ -11,6 +11,7 @@ import { FIREBALL_BURN, advanceFireBurnState, createFireBurnState, findFireSprea
 import { cameraRelativeMovement } from './camera-controls.js';
 import { disableSkinnedMeshFrustumCulling, forceOpaqueCharacterMaterials } from './character-rendering.js';
 import { WorldStreamer, WORLD_RADIUS_METERS } from './world-stream.js';
+import { buildDestructibleCastle } from './castle.js';
 import './style.css';
 
 const W = 26, D = 15, clamp = (v,a,b) => Math.max(a,Math.min(b,v));
@@ -86,6 +87,8 @@ class FrogWizardGame {
     this.keys = new Set();
     this.props = [];
     this.obstacles = [];
+    this.castleParts = [];
+    this.castleDestroyedParts = 0;
     this.effects = [];
     this.debris = [];
     this.gesturePointer = null;
@@ -111,6 +114,7 @@ class FrogWizardGame {
     this.restore = null;
     this.buildLighting();
     this.buildArena();
+    this.castle = buildDestructibleCastle(this);
     this.worldStreamer = new WorldStreamer(this.scene);
     this.buildPlayer();
     this.buildFirstPersonGear();
@@ -988,7 +992,7 @@ class FrogWizardGame {
     const colliders = [];
 
     for (const prop of this.props) {
-      if (prop.destroyed) continue;
+      if (prop.destroyed || prop.collisionEntries?.length) continue;
       colliders.push({
         center: {
           x: prop.group.position.x,
@@ -1008,7 +1012,7 @@ class FrogWizardGame {
           z: obstacle.z
         },
         radius: obstacle.projectileRadius ?? Math.max(0.8, obstacle.radius + 0.6),
-        target: obstacle
+        target: obstacle.target || obstacle
       });
     }
     for (const obstacle of this.worldStreamer.getNearbyProjectileColliders(midX, midZ, searchRange)) {
@@ -1021,7 +1025,7 @@ class FrogWizardGame {
     return findNearestSphereHit(start, end, colliders, FIREBALL_TRAJECTORY.projectileRadius);
   }
 
-  explodeFireball(point) {
+  explodeFireball(point, directTarget = null) {
     const ring = new THREE.Mesh(
       new THREE.TorusGeometry(0.75, 0.065, 8, 64),
       new THREE.MeshBasicMaterial({
@@ -1044,9 +1048,15 @@ class FrogWizardGame {
     });
     this.spellVFX.emit('Fireball', new THREE.Vector3(point.x, point.y + 0.12, point.z));
     this.props.forEach(prop => {
-      if (!prop.destroyed &&
-          dist(prop.group.position, { x: point.x, z: point.z }) <= FIREBALL_BURN.blastRadius) {
-        this.hitProp(prop, point, FIREBALL_BURN.explosionDamage, FIREBALL_BURN.explosionImpulse);
+      if (prop.destroyed) return;
+      const distance = dist(prop.group.position, { x: point.x, z: point.z });
+      const blastReach = FIREBALL_BURN.blastRadius +
+        (prop.kind === 'castle' ? Math.min(1.25, prop.radius * .3) : 0);
+      if (prop === directTarget || distance <= blastReach) {
+        const damage = prop === directTarget
+          ? FIREBALL_BURN.explosionDamage * 1.35
+          : FIREBALL_BURN.explosionDamage;
+        this.hitProp(prop, point, damage, FIREBALL_BURN.explosionImpulse);
       }
     });
   }
@@ -1061,6 +1071,11 @@ class FrogWizardGame {
     prop.velocity.addScaledVector(direction, impulse * 0.16);
     prop.spin += rand(-1,1) * Math.max(0.3, impulse * 0.05);
     prop.hp -= damage;
+    if (prop.kind === 'castle' && prop.mat && prop.initialHp > 0) {
+      const damageRatio = 1 - Math.max(0, prop.hp) / prop.initialHp;
+      prop.mat.emissive.set('#6b3020');
+      prop.mat.emissiveIntensity = Math.min(.38, damageRatio * .38);
+    }
     if (prop.hp <= 0) this.shatter(prop, direction);
   }
 
@@ -1163,12 +1178,67 @@ class FrogWizardGame {
     if (progress.expired) this.extinguishProp(prop);
   }
 
-  shatter(p,dir){
-    p.destroyed=true;this.propsDestroyed+=1;const pos=p.group.position.clone(),color=p.mat.color.clone();this.scene.remove(p.group);disposeObjectTree(p.group);
-    for(let i=0;i<8;i++){const size=rand(.08,.2),o=new THREE.Mesh(new THREE.BoxGeometry(size,size,size),new THREE.MeshStandardMaterial({color}));o.position.set(pos.x+rand(-.28,.28),rand(.25,.9),pos.z+rand(-.28,.28));o.rotation.set(rand(0,Math.PI),rand(0,Math.PI),rand(0,Math.PI));this.scene.add(o);this.debris.push({object:o,v:new THREE.Vector3(dir.x*rand(1.5,3.8)+rand(-1,1),rand(1,3),dir.y*rand(1.5,3.8)+rand(-1,1)),age:0,duration:1.5});}
-    this.burst(new THREE.Vector3(pos.x,.4,pos.z),'#d0a47b',8,1.2);
+  shatter(p, dir) {
+    p.destroyed = true;
+    this.propsDestroyed += 1;
+    p.collisionEntries?.forEach(entry => { entry.destroyed = true; });
+    const pos = p.group.position.clone();
+    const color = p.mat?.color?.clone() || new THREE.Color('#a99f8d');
+    p.group.parent?.remove(p.group);
+    disposeObjectTree(p.group);
+
+    const isCastle = p.kind === 'castle';
+    const debrisCount = isCastle ? 18 : 8;
+    const spreadX = isCastle ? (p.fragmentSpanX || 2.4) * .5 : .28;
+    const spreadZ = isCastle ? (p.fragmentSpanZ || 1.2) * .5 : .28;
+    const yaw = p.group.rotation.y;
+    const cos = Math.cos(yaw);
+    const sin = Math.sin(yaw);
+    for (let index = 0; index < debrisCount; index++) {
+      const localX = rand(-spreadX, spreadX);
+      const localZ = rand(-spreadZ, spreadZ);
+      const size = isCastle ? rand(.18, .42) : rand(.08, .2);
+      const geometry = isCastle
+        ? new THREE.DodecahedronGeometry(size, 0)
+        : new THREE.BoxGeometry(size, size, size);
+      const fragment = new THREE.Mesh(
+        geometry,
+        new THREE.MeshStandardMaterial({ color, roughness: .96, flatShading: true })
+      );
+      fragment.position.set(
+        pos.x + cos * localX + sin * localZ,
+        pos.y + rand(.35, Math.max(.55, Math.min(p.height * .78, 3.8))),
+        pos.z - sin * localX + cos * localZ
+      );
+      fragment.rotation.set(rand(0, Math.PI), rand(0, Math.PI), rand(0, Math.PI));
+      this.scene.add(fragment);
+      this.debris.push({
+        object: fragment,
+        v: new THREE.Vector3(
+          dir.x * rand(1.5, isCastle ? 5.2 : 3.8) + rand(-1.3, 1.3),
+          rand(isCastle ? 2.1 : 1, isCastle ? 5.4 : 3),
+          dir.y * rand(1.5, isCastle ? 5.2 : 3.8) + rand(-1.3, 1.3)
+        ),
+        age: 0,
+        duration: isCastle ? rand(1.7, 2.6) : 1.5
+      });
+    }
+
+    const blastHeight = pos.y + Math.min((p.height || 1) * .42, 1.8);
+    this.burst(new THREE.Vector3(pos.x, blastHeight, pos.z), color, isCastle ? 18 : 8, isCastle ? 2.2 : 1.2);
     this.updateHud();
-    this.status(this.propsDestroyed>=this.props.length?'The clearing is yours. Every object is shattered.':'Object shattered · '+this.propsDestroyed+'/'+this.props.length);
+
+    if (isCastle) {
+      this.castleDestroyedParts = this.castleParts.filter(part => part.destroyed).length;
+      const total = this.castleParts.length;
+      this.status(this.castleDestroyedParts >= total
+        ? 'The castle has fallen · every section destroyed'
+        : 'Castle breached · ' + this.castleDestroyedParts + '/' + total + ' sections collapsed');
+    } else {
+      this.status(this.propsDestroyed >= this.props.length
+        ? 'The clearing is yours. Every object is shattered.'
+        : 'Object shattered · ' + this.propsDestroyed + '/' + this.props.length);
+    }
   }
   burst(p,color,count,spread){
     for(let i=0;i<count;i++){
@@ -1297,13 +1367,25 @@ class FrogWizardGame {
       prop.velocity.multiplyScalar(Math.exp(-dt * 1.55));
       prop.spin *= Math.exp(-dt * 1.6);
 
-      if (Math.abs(prop.group.position.x) > 12.2) {
-        prop.group.position.x = clamp(prop.group.position.x, -12.2, 12.2);
+      const bounds = prop.physicsBounds || { minX: -12.2, maxX: 12.2, minZ: -6.7, maxZ: 6.7 };
+      if (prop.group.position.x < bounds.minX || prop.group.position.x > bounds.maxX) {
+        prop.group.position.x = clamp(prop.group.position.x, bounds.minX, bounds.maxX);
         prop.velocity.x *= -.42;
       }
-      if (Math.abs(prop.group.position.z) > 6.7) {
-        prop.group.position.z = clamp(prop.group.position.z, -6.7, 6.7);
+      if (prop.group.position.z < bounds.minZ || prop.group.position.z > bounds.maxZ) {
+        prop.group.position.z = clamp(prop.group.position.z, bounds.minZ, bounds.maxZ);
         prop.velocity.y *= -.42;
+      }
+
+      if (prop.collisionEntries?.length) {
+        const yaw = prop.group.rotation.y;
+        const cos = Math.cos(yaw);
+        const sin = Math.sin(yaw);
+        prop.collisionEntries.forEach(entry => {
+          entry.x = prop.group.position.x + cos * entry.localX + sin * entry.localZ;
+          entry.z = prop.group.position.z - sin * entry.localX + cos * entry.localZ;
+          entry.projectileCenterY = prop.group.position.y + entry.localY;
+        });
       }
     });
   }
@@ -1340,7 +1422,7 @@ class FrogWizardGame {
         effect.trail?.setPosition(visualPosition);
         if (impactPoint) {
           effect.trail?.finish();
-          this.explodeFireball(impactPoint);
+          this.explodeFireball(impactPoint, collision?.collider?.target || null);
           this.igniteFlammableProps(impactPoint, FIREBALL_BURN.ignitionRadius);
           this.scene.remove(effect.object);
           this.disposeEffectObject(effect.object);
