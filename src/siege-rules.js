@@ -1,7 +1,7 @@
 export const SIEGE_RULES = Object.freeze({
   maxCasts: 3,
   initialAttackers: 160,
-  initialDefenders: 1000,
+  initialDefenders: 1_000_000,
   minimumEnemyCasualtyRatio: 0.4,
   blastRadius: 13.2,
   maxAimDistance: 170,
@@ -11,6 +11,8 @@ export const SIEGE_RULES = Object.freeze({
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
 export function countLiving(units = []) {
+  if (units?.isMassArmy) return Math.max(0, Math.min(units.length, units.aliveCount || 0));
+  if (!Array.isArray(units)) return 0;
   return units.reduce((count, unit) => count + (unit.alive ? 1 : 0), 0);
 }
 
@@ -24,7 +26,12 @@ export function applySiegeBlast(siege, point, radius = SIEGE_RULES.blastRadius, 
   }
 
   const killed = [];
-  const units = Array.isArray(siege.units) ? siege.units : [...siege.attackers, ...siege.defenders];
+  const units = Array.isArray(siege.units)
+    ? siege.units
+    : [
+        ...(Array.isArray(siege.attackers) ? siege.attackers : []),
+        ...(Array.isArray(siege.defenders) ? siege.defenders : [])
+      ];
   for (const unit of units) {
     if (!unit.alive) continue;
     const position = unit.group?.position || unit.position;
@@ -50,6 +57,13 @@ export function applySiegeBlast(siege, point, radius = SIEGE_RULES.blastRadius, 
     // damage-scaled anatomical fragments.
     killed.push(unit);
   }
+
+  const massArmy = siege.massDefenders?.isMassArmy
+    ? siege.massDefenders
+    : (siege.defenders?.isMassArmy ? siege.defenders : null);
+  siege.lastMassBlast = massArmy
+    ? massArmy.applyBlast(point, radius, directTarget)
+    : { casualties: 0, proxiesRemoved: 0, aliveCount: 0 };
   return killed;
 }
 
@@ -65,8 +79,9 @@ export function remainingDefenseValue(defenseAssets = []) {
  * intact enemy fortifications before it can win.
  */
 export function evaluateSiege(siege, castsUsed) {
-  if (!siege || !Array.isArray(siege.attackers) || !Array.isArray(siege.defenders)) {
-    throw new TypeError('A siege with attacker and defender unit arrays is required.');
+  if (!siege || !Array.isArray(siege.attackers) ||
+      !(Array.isArray(siege.defenders) || siege.defenders?.isMassArmy)) {
+    throw new TypeError('A siege with attacker units and an array or mass-army defender field is required.');
   }
 
   const attackersAlive = countLiving(siege.attackers);
