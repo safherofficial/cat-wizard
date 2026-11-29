@@ -696,7 +696,7 @@ class FrogWizardGame {
     // The centre of the drawn circle becomes a camera ray. Moving the glyph
     // anywhere over the visible meadow therefore changes the actual 3D target.
     const ndc = normalizedDeviceCoordinates(center, {
-      left: rect.left, top: rect.top, width: rect.width, height: rect.height
+      left: 0, top: 0, width: rect.width, height: rect.height
     });
     this.camera.updateMatrixWorld(true);
     this.aimRaycaster.setFromCamera(new THREE.Vector2(ndc.x, ndc.y), this.camera);
