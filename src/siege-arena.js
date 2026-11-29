@@ -462,7 +462,7 @@ export function buildSiegeArena(game) {
   ]) addRock(game.scene, x, z, scale);
 
   addBanner(game.scene, -34, -49, '#2879e8', 'ALLIED STANDARD');
-  addBanner(game.scene, -52, -92, '#e44642', 'DEFENDER STANDARD');
+  addBanner(game.scene, -56, -105, '#e44642', 'DEFENDER STANDARD');
 
   const attackers = [];
   const defenders = [];
