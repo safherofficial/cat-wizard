@@ -53,6 +53,9 @@ test('a loaded soldier model replaces every fallback and remains grounded at arm
       assert.ok(unit.visual?.parent === unit.group);
       assert.equal(unit.visual.userData.siegePivotHeight, SOLDIER_MODEL_HEIGHT * 0.5,
         'the soldier model rotates around its centre of mass when thrown');
+      assert.ok(unit.visual.userData.siegeHalfExtents.x > 0);
+      assert.ok(Math.abs(unit.visual.userData.siegeHalfExtents.y - SOLDIER_MODEL_HEIGHT * 0.5) < 0.001);
+      assert.ok(unit.visual.userData.siegeHalfExtents.z > 0);
       assert.equal(unit.group.children.length, 2, 'each troop keeps one ground shadow and one soldier model');
       const meshes = [];
       unit.visual.traverse(node => { if (node.isMesh) meshes.push(node); });

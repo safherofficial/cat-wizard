@@ -1,28 +1,48 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createSiegeRagdoll, stepSiegeRagdoll, SIEGE_RAGDOLL_PHYSICS } from '../src/siege-ragdoll.js';
+import {
+  createSiegeRagdoll,
+  stepSiegeRagdoll,
+  soldierSupportHeight,
+  SIEGE_RAGDOLL_PHYSICS
+} from '../src/siege-ragdoll.js';
+
+const HALF_EXTENTS = Object.freeze({ x: 0.34, y: 0.92, z: 0.28 });
 
 function makeUnit(x = 3, z = 0) {
   return {
-    id: 'defender_01',
+    id: 'defender_' + x + '_' + z,
     group: {
       position: { x, y: 0.5, z },
-      rotation: { x: 0, y: 0, z: 0 }
+      rotation: { x: 0, y: 0, z: 0 },
+      visible: true
     },
     visual: {
-      position: { y: 0.06 },
-      rotation: { x: 0, y: 0, z: 0 }
+      position: { y: HALF_EXTENTS.y },
+      rotation: { x: 0, y: 0, z: 0 },
+      userData: { siegeHalfExtents: { ...HALF_EXTENTS } }
     }
   };
 }
 
-test('a Fireball launches a soldier away from the blast with upward and tumbling velocity', () => {
+function advanceUntil(unit, ragdoll, phase, limitSeconds = 12) {
+  const terrainHeightAt = (x, z) => 0.5 + x * 0.01 + z * 0.005;
+  const steps = Math.ceil(limitSeconds * 60);
+  for (let frame = 0; frame < steps && ragdoll.phase !== phase; frame++) {
+    stepSiegeRagdoll(unit, ragdoll, 1 / 60, terrainHeightAt);
+  }
+  return terrainHeightAt;
+}
+
+test('a Fireball launches an inert soldier away from the blast with controlled lift and tumble', () => {
   const unit = makeUnit(2, 0);
   const ragdoll = createSiegeRagdoll(unit, { x: 0, y: 0.8, z: 0 }, 3.8);
   assert.ok(ragdoll.velocity.x > 0, 'the body is thrown away from the impact');
-  assert.ok(ragdoll.velocity.y > 5, 'the body lifts visibly into the air');
-  assert.ok(Math.hypot(ragdoll.angularVelocity.x, ragdoll.angularVelocity.y, ragdoll.angularVelocity.z) > 5);
-  assert.equal(ragdoll.settled, false);
+  assert.ok(ragdoll.velocity.y >= 4.7 && ragdoll.velocity.y < 8, 'the launch has a bounded, believable upward impulse');
+  assert.ok(Math.hypot(ragdoll.angularVelocity.x, ragdoll.angularVelocity.y, ragdoll.angularVelocity.z) > 2);
+  assert.ok(Math.hypot(ragdoll.angularVelocity.x, ragdoll.angularVelocity.y, ragdoll.angularVelocity.z) < 8);
+  assert.equal(ragdoll.phase, 'airborne');
+  assert.equal(ragdoll.opacity, 1);
 });
 
 test('a direct Fireball hit throws its target harder than an outer-edge casualty', () => {
@@ -34,26 +54,69 @@ test('a direct Fireball hit throws its target harder than an outer-edge casualty
   assert.ok(Math.hypot(directState.velocity.x, directState.velocity.z) > Math.hypot(edgeState.velocity.x, edgeState.velocity.z));
 });
 
-test('the airborne dummy tumbles, bounces and settles as a visible body on the terrain', () => {
+test('the mannequin tumbles through flight and lands with its body bounds resting on the ground', () => {
   const unit = makeUnit(1, 0);
-  const initialX = unit.group.position.x;
   const ragdoll = createSiegeRagdoll(unit, { x: 0, y: 0.8, z: 0 }, 3.8);
-  const terrainHeightAt = (x, z) => 0.5 + x * 0.01 + z * 0.005;
+  const terrainHeightAt = advanceUntil(unit, ragdoll, 'resting');
 
-  stepSiegeRagdoll(unit, ragdoll, 0.08, terrainHeightAt);
-  assert.ok(ragdoll.height > 0.06);
-  assert.ok(unit.group.position.x > initialX);
-  assert.ok(Math.abs(unit.visual.rotation.x) + Math.abs(unit.visual.rotation.z) > 0.1);
+  assert.equal(ragdoll.phase, 'resting');
+  assert.equal(ragdoll.bounces, 1, 'a strong impact produces one small secondary bounce');
+  assert.ok(Math.abs(unit.group.position.y - terrainHeightAt(unit.group.position.x, unit.group.position.z)) < 1e-8);
+  assert.ok(Math.abs(Math.abs(unit.visual.rotation.z) - Math.PI / 2) < 0.2,
+    'the mannequin settles onto its side rather than snapping upright');
+  const expectedSupport = soldierSupportHeight(unit.visual.rotation, HALF_EXTENTS);
+  assert.ok(expectedSupport < HALF_EXTENTS.y * 0.7, 'the fallen pose uses its smaller side-on support height');
+  assert.ok(Math.abs(unit.visual.position.y - expectedSupport) < 1e-8,
+    'the model pivot is positioned so its body touches the battlefield');
+  assert.equal(ragdoll.opacity, 1, 'the casualty remains fully visible after settling');
+  assert.equal(unit.group.visible, true);
+});
 
-  for (let frame = 0; frame < 900 && !ragdoll.settled; frame++) {
+test('the fallen mannequin remains for several seconds, fades smoothly, then is marked for removal', () => {
+  const unit = makeUnit(1, 0);
+  const ragdoll = createSiegeRagdoll(unit, { x: 0, y: 0.8, z: 0 }, 3.8);
+  const terrainHeightAt = advanceUntil(unit, ragdoll, 'resting');
+  const restingPosition = { x: unit.group.position.x, z: unit.group.position.z };
+
+  for (let frame = 0; frame < Math.ceil(SIEGE_RAGDOLL_PHYSICS.bodyRestDuration * 60) + 3; frame++) {
     stepSiegeRagdoll(unit, ragdoll, 1 / 60, terrainHeightAt);
   }
-  assert.equal(ragdoll.settled, true);
-  assert.equal(ragdoll.landed, true);
-  assert.ok(ragdoll.bounces <= SIEGE_RAGDOLL_PHYSICS.maximumBounces);
-  assert.ok(Math.abs(unit.group.position.y - terrainHeightAt(unit.group.position.x, unit.group.position.z)) < 1e-8);
-  assert.ok(Math.abs(unit.visual.rotation.z) > 1, 'the soldier remains lying on the ground');
-  assert.ok(unit.group.visible !== false, 'the fallen soldier is not removed after impact');
+  assert.equal(ragdoll.phase, 'fading');
+  assert.ok(ragdoll.opacity > 0.9, 'the fade starts only after the body has rested for several seconds');
+
+  for (let frame = 0; frame < Math.ceil(SIEGE_RAGDOLL_PHYSICS.fadeDuration * 30); frame++) {
+    stepSiegeRagdoll(unit, ragdoll, 1 / 60, terrainHeightAt);
+  }
+  assert.equal(ragdoll.phase, 'fading');
+  assert.ok(ragdoll.opacity > 0 && ragdoll.opacity < 1, 'the disappearance uses a gradual opacity fade');
+
+  for (let frame = 0; frame < 60 && !ragdoll.removed; frame++) {
+    stepSiegeRagdoll(unit, ragdoll, 1 / 60, terrainHeightAt);
+  }
+  assert.equal(ragdoll.phase, 'removed');
+  assert.equal(ragdoll.opacity, 0);
+  assert.equal(ragdoll.removed, true);
+  assert.equal(unit.group.visible, true, 'scene removal is handled by the game after the fade completes');
+  assert.ok(Math.hypot(unit.group.position.x - restingPosition.x, unit.group.position.z - restingPosition.z) < 0.01,
+    'the body stays settled while fading');
+});
+
+test('fallback troops retain their feet-level root while receiving the same airborne force', () => {
+  const unit = {
+    id: 'fallback-defender',
+    group: { position: { x: 2, y: 0.5, z: 0 }, rotation: { x: 0, y: 0, z: 0 }, visible: true }
+  };
+  const ragdoll = createSiegeRagdoll(unit, { x: 0, y: 0.8, z: 0 }, 3.8);
+  const terrainHeightAt = () => 0.5;
+  stepSiegeRagdoll(unit, ragdoll, 1 / 60, terrainHeightAt);
+  assert.ok(unit.group.position.y < 1, 'a feet-pivot fallback is not lifted by a centre-of-mass offset');
+  assert.ok(unit.group.position.y > 0.5, 'the fallback still rises with the blast impulse');
+});
+
+test('support height follows the rotated mannequin bounds instead of a fixed upright offset', () => {
+  assert.ok(Math.abs(soldierSupportHeight({ x: 0, y: 0, z: 0 }, HALF_EXTENTS) - HALF_EXTENTS.y) < 1e-8);
+  assert.ok(Math.abs(soldierSupportHeight({ x: 0, y: 0, z: Math.PI / 2 }, HALF_EXTENTS) - HALF_EXTENTS.x) < 1e-8);
+  assert.ok(Math.abs(soldierSupportHeight({ x: Math.PI / 2, y: 0, z: 0 }, HALF_EXTENTS) - HALF_EXTENTS.z) < 1e-8);
 });
 
 test('invalid ragdoll inputs are rejected rather than corrupting unit transforms', () => {

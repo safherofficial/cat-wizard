@@ -135,6 +135,13 @@ export function replaceSiegeTroopsWithSoldierModel(THREE, source, attackers, def
     visual.userData.siegePivotHeight = visual.position.y;
     model.position.y -= visual.position.y;
     visual.add(model);
+    model.updateMatrixWorld(true);
+    const modelSize = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
+    visual.userData.siegeHalfExtents = {
+      x: modelSize.x * 0.5,
+      y: modelSize.y * 0.5,
+      z: modelSize.z * 0.5
+    };
     unit.group.add(visual);
     unit.visual = visual;
     unit.modelFaction = faction;

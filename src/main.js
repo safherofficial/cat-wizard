@@ -1625,13 +1625,51 @@ class FrogWizardGame {
     this.updateHud();
   }
 
+  fadeSiegeCasualty(unit, opacity) {
+    const ragdoll = unit.ragdoll;
+    const fadeRoot = unit.visual || unit.group;
+    if (!ragdoll || !fadeRoot) return;
+    if (!ragdoll.fadeMaterials) {
+      ragdoll.fadeMaterials = [];
+      fadeRoot.traverse(node => {
+        if (!node.isMesh || !node.material) return;
+        const source = Array.isArray(node.material) ? node.material : [node.material];
+        const faded = source.map(material => {
+          const clone = material.clone();
+          clone.transparent = true;
+          clone.depthWrite = false;
+          clone.needsUpdate = true;
+          ragdoll.fadeMaterials.push(clone);
+          return clone;
+        });
+        node.material = Array.isArray(node.material) ? faded : faded[0];
+      });
+    }
+    ragdoll.fadeMaterials.forEach(material => { material.opacity = opacity; });
+  }
+
+  removeSiegeCasualty(unit) {
+    const ragdoll = unit.ragdoll;
+    if (ragdoll?.fadeMaterials) {
+      ragdoll.fadeMaterials.forEach(material => material.dispose());
+      ragdoll.fadeMaterials.length = 0;
+    }
+    unit.group.parent?.remove(unit.group);
+    unit.group.visible = false;
+    unit.removed = true;
+  }
+
   updateSiege(dt) {
     if (!this.siege) return;
     const moving = Boolean(this.siege.outcome);
     for (const unit of [...this.siege.attackers, ...this.siege.defenders]) {
       if (!unit.alive) {
-        if (unit.ragdoll && !unit.ragdoll.settled) {
-          stepSiegeRagdoll(unit, unit.ragdoll, dt, siegeTerrainHeightAt);
+        if (unit.ragdoll && !unit.ragdoll.removed) {
+          const ragdollState = stepSiegeRagdoll(unit, unit.ragdoll, dt, siegeTerrainHeightAt);
+          if (ragdollState && ragdollState.opacity < 1) {
+            this.fadeSiegeCasualty(unit, ragdollState.opacity);
+          }
+          if (ragdollState?.remove) this.removeSiegeCasualty(unit);
         }
         continue;
       }
