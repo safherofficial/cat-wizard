@@ -158,6 +158,8 @@ export function createSiegeSoldierFragments(THREE, unit, damage, impact) {
           chunkId,
           material: sourceMaterials[materialIndex] || sourceMaterials[0],
           positions: [],
+          vertexMap: new Map(),
+          indices: [],
           uv: [],
           uv1: [],
           color: []
@@ -166,19 +168,25 @@ export function createSiegeSoldierFragments(THREE, unit, damage, impact) {
       }
 
       for (const vertexIndex of vertexIndices) {
-        const worldPosition = new THREE.Vector3().fromBufferAttribute(positions, vertexIndex);
-        mesh.applyBoneTransform(vertexIndex, worldPosition);
-        mesh.localToWorld(worldPosition);
-        bucket.positions.push(worldPosition.x, worldPosition.y, worldPosition.z);
-        chunks.get(chunkId).allPositions.push(worldPosition.x, worldPosition.y, worldPosition.z);
+        let outputIndex = bucket.vertexMap.get(vertexIndex);
+        if (outputIndex === undefined) {
+          outputIndex = bucket.positions.length / 3;
+          bucket.vertexMap.set(vertexIndex, outputIndex);
+          const worldPosition = new THREE.Vector3().fromBufferAttribute(positions, vertexIndex);
+          mesh.applyBoneTransform(vertexIndex, worldPosition);
+          mesh.localToWorld(worldPosition);
+          bucket.positions.push(worldPosition.x, worldPosition.y, worldPosition.z);
+          chunks.get(chunkId).allPositions.push(worldPosition.x, worldPosition.y, worldPosition.z);
 
-        if (uv) bucket.uv.push(uv.getX(vertexIndex), uv.getY(vertexIndex));
-        if (uv1) bucket.uv1.push(uv1.getX(vertexIndex), uv1.getY(vertexIndex));
-        if (color) {
-          for (let component = 0; component < color.itemSize; component++) {
-            bucket.color.push(color.getComponent(vertexIndex, component));
+          if (uv) bucket.uv.push(uv.getX(vertexIndex), uv.getY(vertexIndex));
+          if (uv1) bucket.uv1.push(uv1.getX(vertexIndex), uv1.getY(vertexIndex));
+          if (color) {
+            for (let component = 0; component < color.itemSize; component++) {
+              bucket.color.push(color.getComponent(vertexIndex, component));
+            }
           }
         }
+        bucket.indices.push(outputIndex);
       }
       sourceTriangleCount++;
     }
@@ -226,6 +234,7 @@ export function createSiegeSoldierFragments(THREE, unit, damage, impact) {
         localPositions[index + 2] -= center.z;
       }
       fragmentGeometry.setAttribute('position', new THREE.Float32BufferAttribute(localPositions, 3));
+      fragmentGeometry.setIndex(entry.indices);
       if (entry.uv.length) fragmentGeometry.setAttribute('uv', new THREE.Float32BufferAttribute(entry.uv, 2));
       if (entry.uv1.length) fragmentGeometry.setAttribute('uv1', new THREE.Float32BufferAttribute(entry.uv1, 2));
       if (entry.color.length) {
