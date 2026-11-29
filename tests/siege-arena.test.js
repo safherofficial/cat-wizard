@@ -14,7 +14,7 @@ test('the battlefield climbs from the valley floor to a mountain overlook', () =
   assert.ok(castleFloor < 3);
 });
 
-test('the siege arena fields a huge 160-versus-320 army with fortified enemy lines', () => {
+test('the siege arena fields 160 blue soldiers against 1,000 red soldiers in dense battalions', () => {
   const game = {
     scene: new THREE.Scene(),
     props: [],
@@ -23,17 +23,33 @@ test('the siege arena fields a huge 160-versus-320 army with fortified enemy lin
   const arena = buildSiegeArena(game);
 
   assert.equal(arena.attackers.length, 160);
-  assert.equal(arena.defenders.length, 320);
+  assert.equal(arena.defenders.length, 1000);
+  assert.equal(arena.defenders.length, SIEGE_RULES.initialDefenders);
   assert.equal(arena.defenseAssets.length, 4);
   assert.equal(arena.counts.defenseValue, 27);
-  assert.equal(arena.attackers.length * 2, arena.defenders.length);
+  assert.equal(arena.defenders.filter(unit => unit.role === 'infantry').length, 500);
+  assert.equal(arena.defenders.filter(unit => unit.role === 'spearman').length, 250);
+  assert.equal(arena.defenders.filter(unit => unit.role === 'archer').length, 250);
+  assert.equal(arena.defenders.length / arena.attackers.length, 6.25);
   assert.equal(game.siege.fallbackCrowd.parent, game.scene);
   assert.equal(game.scene.getObjectByName('SiegeFallbackInstancedCrowd'), game.siege.fallbackCrowd);
+  const redFallbackBodies = game.siege.fallbackCrowd.getObjectByName('SiegeFallbackBodiesRed');
+  assert.ok(redFallbackBodies?.isInstancedMesh);
+  assert.equal(redFallbackBodies.count, 1000,
+    'the complete red army must be visible while the detailed soldier model is loading');
   assert.ok([...arena.attackers, ...arena.defenders].every(unit => unit.group.children.length === 0),
     'the mass ranks must stay as light logical transforms before soldier-model loading');
   assert.equal(game.siege.attackers, arena.attackers);
   assert.equal(game.siege.defenders, arena.defenders);
   assert.equal(game.siege.defenseAssets, arena.defenseAssets);
+  for (const asset of arena.defenseAssets) {
+    const nearestSoldier = Math.min(...arena.defenders.map(unit =>
+      Math.hypot(unit.group.position.x - asset.group.position.x,
+        unit.group.position.z - asset.group.position.z)
+    ));
+    assert.ok(nearestSoldier > 7,
+      'flanking defensive structures must not be hidden inside the dense red ranks');
+  }
   assert.ok(arena.terrain.geometry.attributes.position.count > 20000);
   assert.ok(game.meadowTerrainMeshes.includes(arena.terrain));
   assert.ok(arena.attackers.every(unit => unit.alive && unit.group.parent === game.scene));
@@ -147,7 +163,7 @@ test('terrain line of sight from the hill crest clears armies and castle silhoue
     }
     return minimum;
   });
-  assert.equal(clearances.length, 487);
+  assert.equal(clearances.length, 1167);
   assert.ok(clearances.every(clearance=>clearance>0.5),'foreground ridge must not hide any army or castle silhouette');
 });
 
