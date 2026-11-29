@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { SIEGE_RULES } from './siege-rules.js';
+import { buildFallbackSiegeCrowd } from './siege-soldiers.js';
 
-export const SIEGE_CAMERA_FOV = 38;
+export const SIEGE_CAMERA_FOV = 52;
 export const SIEGE_CAMERA_PITCH = 0.94;
-export const SIEGE_CAMERA_YAW = 0.285;
+export const SIEGE_CAMERA_YAW = 0.18;
 export const SIEGE_PLAYER_START = Object.freeze({ x: 20, z: -10 });
 export const SIEGE_PLAYER_MOVEMENT_RADIUS = 4.2;
 export const SIEGE_HERO_HILL = Object.freeze({ x: 20, z: 0, rise: 3.2, radiusX: 8, radiusZ: 12 });
@@ -39,15 +40,15 @@ const smoothstep = (a, b, value) => {
 
 export function siegeTerrainHeightAt(x, z) {
   if (!Number.isFinite(x) || !Number.isFinite(z)) return 0;
-  const centralSlope = 52 * smoothstep(-82, 20, z) *
-    (1 - 0.26 * smoothstep(25, 100, Math.abs(x)));
-  const sideRidges = 26 * smoothstep(54, 145, Math.abs(x)) *
-    (0.72 + 0.28 * smoothstep(-255, -130, z));
-  const farRampart = 24 * Math.exp(-Math.pow((z + 247) / 25, 2)) *
-    (0.45 + 0.55 * smoothstep(0, 90, Math.abs(x)));
+  const centralSlope = 52 * smoothstep(-92, 20, z) *
+    (1 - 0.26 * smoothstep(105, 190, Math.abs(x)));
+  const sideRidges = 30 * smoothstep(105, 225, Math.abs(x)) *
+    (0.72 + 0.28 * smoothstep(-300, -175, z));
+  const farRampart = 27 * Math.exp(-Math.pow((z + 302) / 34, 2)) *
+    (0.45 + 0.55 * smoothstep(0, 130, Math.abs(x)));
   const valleyFloor = 0.55 +
-    Math.sin(x * 0.036 + z * 0.022) * 0.34 +
-    Math.sin(x * 0.071 - z * 0.041) * 0.18;
+    Math.sin(x * 0.026 + z * 0.018) * 0.34 +
+    Math.sin(x * 0.052 - z * 0.034) * 0.18;
   const heroHill = SIEGE_HERO_HILL.rise * Math.exp(-0.5 * (
     Math.pow((x - SIEGE_HERO_HILL.x) / SIEGE_HERO_HILL.radiusX, 2) +
     Math.pow((z - SIEGE_HERO_HILL.z) / SIEGE_HERO_HILL.radiusZ, 2)
@@ -56,8 +57,8 @@ export function siegeTerrainHeightAt(x, z) {
 }
 
 function terrainMaterialGeometry() {
-  const minX = -220, maxX = 220, minZ = -280, maxZ = 65;
-  const segmentsX = 176, segmentsZ = 138;
+  const minX = -300, maxX = 300, minZ = -340, maxZ = 65;
+  const segmentsX = 220, segmentsZ = 150;
   const positions = new Float32Array((segmentsX + 1) * (segmentsZ + 1) * 3);
   const colors = new Float32Array(positions.length);
   const indices = [];
@@ -75,9 +76,9 @@ function terrainMaterialGeometry() {
 
       const rockBlend = clamp((y - 11) / 31, 0, 0.82);
       const dryBlend = clamp((Math.abs(x) - 48) / 90, 0, 0.36);
-      const battlefieldDepth = smoothstep(44, 55, -z) *
-        (1 - smoothstep(126, 142, -z));
-      const battlefieldWidth = 1 - smoothstep(30, 54, Math.abs(x));
+      const battlefieldDepth = smoothstep(42, 54, -z) *
+        (1 - smoothstep(130, 150, -z));
+      const battlefieldWidth = 1 - smoothstep(76, 108, Math.abs(x));
       const battlefieldBlend = clamp(battlefieldDepth * battlefieldWidth * 0.9, 0, 0.9);
       color.set('#78945d')
         .lerp(new THREE.Color('#a69b7a'), dryBlend)
@@ -168,78 +169,13 @@ function addBanner(scene, x, z, color, label) {
   return group;
 }
 
-function createTroopMaterials(faction) {
-  const allied = faction === 'attacker';
-  return {
-    cloth: new THREE.MeshStandardMaterial({ color: allied ? '#526f56' : '#873f3b', roughness: 0.96, flatShading: true }),
-    armor: new THREE.MeshStandardMaterial({ color: allied ? '#b7a47c' : '#666c6b', roughness: 0.76, metalness: 0.12, flatShading: true }),
-    skin: new THREE.MeshStandardMaterial({ color: '#c69d78', roughness: 0.95 }),
-    wood: new THREE.MeshStandardMaterial({ color: allied ? '#82613e' : '#5c4336', roughness: 0.92 }),
-    shield: new THREE.MeshStandardMaterial({ color: allied ? '#bdac82' : '#7b4843', roughness: 0.84, flatShading: true })
-  };
-}
-
-function createTroop(game, faction, role, index, x, z, materials) {
+function createTroop(game, faction, role, index, x, z) {
+  // A logical transform is retained for every soldier, but no individual
+  // meshes are created here. The battlefield uses GPU-instanced crowd LOD.
   const group = new THREE.Group();
-  group.name = faction + '_' + role + '_' + String(index + 1).padStart(2, '0');
+  group.name = faction + '_' + role + '_' + String(index + 1).padStart(3, '0');
   group.position.set(x, siegeTerrainHeightAt(x, z), z);
   group.rotation.y = faction === 'attacker' ? 0 : Math.PI;
-
-  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.58, 3, 7), materials.cloth);
-  body.position.y = 0.83;
-  body.castShadow = true;
-  group.add(body);
-
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 8, 7), materials.skin);
-  head.position.y = 1.47;
-  head.castShadow = true;
-  group.add(head);
-
-  const helmet = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.27, 6), materials.armor);
-  helmet.position.y = 1.66;
-  group.add(helmet);
-
-  const shield = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.53, 0.1), materials.shield);
-  shield.position.set(-0.31, 0.8, -0.22);
-  group.add(shield);
-
-  if (role === 'archer') {
-    const bow = new THREE.Mesh(
-      new THREE.TorusGeometry(0.25, 0.035, 5, 12, Math.PI),
-      materials.wood
-    );
-    bow.position.set(0.35, 1.13, -0.18);
-    bow.rotation.z = Math.PI / 2;
-    group.add(bow);
-    const quiver = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.5, 0.12), materials.wood);
-    quiver.position.set(0.25, 1.12, 0.19);
-    group.add(quiver);
-  } else {
-    const spear = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.025, 0.035, role === 'spearman' ? 1.95 : 1.45, 5),
-      materials.wood
-    );
-    spear.position.set(0.33, role === 'spearman' ? 1.22 : 1.03, -0.04);
-    spear.rotation.z = role === 'spearman' ? -0.08 : -0.22;
-    group.add(spear);
-    if (role === 'spearman') {
-      const tip = new THREE.Mesh(
-        new THREE.ConeGeometry(0.075, 0.22, 5),
-        materials.armor
-      );
-      tip.position.set(0.47, 2.13, -0.04);
-      tip.rotation.z = -0.08;
-      group.add(tip);
-    }
-  }
-
-  const stride = new THREE.Mesh(
-    new THREE.BoxGeometry(0.18, 0.36, 0.23),
-    materials.armor
-  );
-  stride.position.set(-0.12, 0.2, 0);
-  group.add(stride);
-
   game.scene.add(group);
   return {
     id: group.name,
@@ -250,6 +186,7 @@ function createTroop(game, faction, role, index, x, z, materials) {
     position: group.position,
     initialX: x,
     initialZ: z,
+    initialY: group.position.y,
     visual: null,
     animationPhase: (index * 2.399963229728653) % (Math.PI * 2)
   };
@@ -263,7 +200,7 @@ function formation(game, faction, role, count, columns, centerX, centerZ, spacin
     const column = index % columns;
     const x = centerX + (column - (Math.min(columns, count - row * columns) - 1) / 2) * spacingX + (row % 2) * 0.14;
     const z = centerZ + (row - (rows - 1) / 2) * spacingZ;
-    units.push(createTroop(game, faction, role, startIndex + index, x, z, materials));
+    units.push(createTroop(game, faction, role, startIndex + index, x, z));
   }
   return units;
 }
@@ -308,7 +245,7 @@ function addDefenseAsset(game, id, label, value, x, z, height, hp, radius, build
     burnVisuals: [],
     destroyed: false,
     collisionEntries: [],
-    physicsBounds: { minX: -26, maxX: 26, minZ: -82, maxZ: -28 }
+    physicsBounds: { minX: -62, maxX: 62, minZ: -108, maxZ: -64 }
   };
 
   const collider = {
@@ -337,8 +274,8 @@ function buildArcherTower(game, x, z, side) {
     game,
     side + '-archer-tower',
     side === 'left' ? 'Left archer tower' : 'Right archer tower',
-    2,
-    x, z, 6.7, 1.65, 1.75,
+    6,
+    x, z, 6.7, 2.8, 2.4,
     (group, mats) => {
       for (const offset of [-0.88, 0.88]) {
         const post = new THREE.Mesh(new THREE.BoxGeometry(0.22, 4.9, 0.22), mats.wood);
@@ -375,8 +312,8 @@ function buildBallista(game) {
     game,
     'field-ballista',
     'Field ballista',
-    3,
-    0, -89.5, 2.4, 1.65, 2.25,
+    9,
+    0, -91.5, 2.4, 3.2, 3.0,
     (group, mats) => {
       const bed = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.38, 1.5), mats.wood);
       bed.position.y = 0.92;
@@ -410,8 +347,8 @@ function buildReinforcedGate(game) {
     game,
     'reinforced-barricade',
     'Reinforced barricade',
-    2,
-    0, -96, 2.7, 1.65, 5.6,
+    6,
+    0, -98, 2.7, 2.8, 7.0,
     (group, mats) => {
       for (let index = 0; index < 7; index++) {
         const log = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.2, 10.5, 7), mats.wood);
@@ -484,7 +421,7 @@ export function buildSiegeArena(game) {
   }
 
   game.scene.background = new THREE.Color('#b7c8c8');
-  game.scene.fog = new THREE.Fog('#b7c8c8', 220, 390);
+  game.scene.fog = new THREE.Fog('#b7c8c8', 275, 510);
 
   const terrain = new THREE.Mesh(
     terrainMaterialGeometry(),
@@ -500,47 +437,58 @@ export function buildSiegeArena(game) {
     game.sunLight.position.set(-78, 118, 52);
     game.sunLight.target.position.set(0, 0, -72);
     game.sunLight.target.updateMatrixWorld(true);
-    game.sunLight.shadow.camera.left = -175;
-    game.sunLight.shadow.camera.right = 175;
-    game.sunLight.shadow.camera.top = 130;
-    game.sunLight.shadow.camera.bottom = -130;
-    game.sunLight.shadow.camera.far = 360;
+    game.sunLight.shadow.camera.left = -215;
+    game.sunLight.shadow.camera.right = 215;
+    game.sunLight.shadow.camera.top = 165;
+    game.sunLight.shadow.camera.bottom = -165;
+    game.sunLight.shadow.camera.far = 420;
     game.sunLight.shadow.mapSize.set(1024, 1024);
     game.sunLight.shadow.camera.updateProjectionMatrix();
   }
 
   for (const [x, z, scale, color] of [
-    [-40, -95, 1.5, '#526f4d'], [42, -105, 1.7, '#5e7950'],
-    [-56, -145, 1.9, '#4d6c4a'], [57, -162, 1.8, '#5b754c'],
-    [-88, -185, 2.5, '#526b4c'], [93, -195, 2.35, '#4e6948'],
-    [-72, -220, 2.0, '#5a7650'], [75, -224, 2.2, '#4e6d4a'],
-    [-28, -250, 1.8, '#536d51'], [32, -252, 1.7, '#58764f']
+    [-46, -135, 1.6, '#526f4d'], [48, -142, 1.8, '#5e7950'],
+    [-82, -178, 2.0, '#4d6c4a'], [86, -186, 1.9, '#5b754c'],
+    [-124, -208, 2.6, '#526b4c'], [128, -216, 2.45, '#4e6948'],
+    [-164, -245, 2.3, '#5a7650'], [168, -252, 2.5, '#4e6d4a'],
+    [-214, -285, 2.6, '#536d51'], [218, -292, 2.4, '#58764f'],
+    [-138, -305, 2.2, '#526f4d'], [145, -312, 2.0, '#5e7950']
   ]) addTree(game.scene, x, z, scale, color);
 
   for (const [x, z, scale] of [
-    [-21, 6, 3.4], [23, 2, 3.1], [-33, -26, 2.6], [36, -34, 3.4],
-    [-28, -82, 2.8], [31, -88, 3.1], [-61, -124, 4.8], [62, -133, 4.5]
+    [-25, 6, 3.4], [26, 2, 3.1], [-42, -27, 2.8], [43, -34, 3.5],
+    [-72, -92, 3.0], [75, -97, 3.2], [-86, -145, 4.4], [88, -152, 4.6],
+    [-116, -190, 5.2], [118, -198, 4.8], [-172, -258, 5.8], [174, -266, 5.5]
   ]) addRock(game.scene, x, z, scale);
 
-  addBanner(game.scene, -13.2, -49, '#2879e8', 'ALLIED STANDARD');
-  addBanner(game.scene, -14.5, -79, '#e44642', 'DEFENDER STANDARD');
+  addBanner(game.scene, -34, -49, '#2879e8', 'ALLIED STANDARD');
+  addBanner(game.scene, -43, -78, '#e44642', 'DEFENDER STANDARD');
 
   const attackers = [];
   const defenders = [];
-  const alliedMats = createTroopMaterials('attacker');
-  const enemyMats = createTroopMaterials('defender');
 
-  attackers.push(...formation(game, 'attacker', 'infantry', 12, 4, -2.2, -50, 1.35, 1.35, alliedMats, 0));
-  attackers.push(...formation(game, 'attacker', 'spearman', 6, 3, 7.5, -53, 1.35, 1.45, alliedMats, 12));
-  attackers.push(...formation(game, 'attacker', 'archer', 4, 2, -10.0, -54, 1.35, 1.5, alliedMats, 18));
+  // The blue force is deliberately half the size of the defending army.
+  // Three broad battalion lines make the numerical disadvantage readable
+  // from the overlook without filling the valley with individual draw calls.
+  attackers.push(...formation(game, 'attacker', 'infantry', 40, 10, -22, -50, 1.55, 1.38, null, 0));
+  attackers.push(...formation(game, 'attacker', 'infantry', 40, 10, 22, -50, 1.55, 1.38, null, 40));
+  attackers.push(...formation(game, 'attacker', 'spearman', 20, 5, -29, -59, 1.5, 1.38, null, 80));
+  attackers.push(...formation(game, 'attacker', 'spearman', 20, 5, 29, -59, 1.5, 1.38, null, 100));
+  attackers.push(...formation(game, 'attacker', 'archer', 20, 5, -29, -66, 1.55, 1.42, null, 120));
+  attackers.push(...formation(game, 'attacker', 'archer', 20, 5, 29, -66, 1.55, 1.55, null, 140));
 
-  defenders.push(...formation(game, 'defender', 'infantry', 18, 6, 0, -75, 1.8, 1.6, enemyMats, 0));
-  defenders.push(...formation(game, 'defender', 'spearman', 6, 3, -12.0, -79, 1.35, 1.55, enemyMats, 18));
-  defenders.push(...formation(game, 'defender', 'archer', 8, 4, 12.5, -81, 1.45, 1.55, enemyMats, 24));
+  defenders.push(...formation(game, 'defender', 'infantry', 40, 10, -36, -77, 1.5, 1.35, null, 0));
+  defenders.push(...formation(game, 'defender', 'infantry', 40, 10, -12, -77, 1.5, 1.35, null, 40));
+  defenders.push(...formation(game, 'defender', 'infantry', 40, 10, 12, -77, 1.5, 1.35, null, 80));
+  defenders.push(...formation(game, 'defender', 'infantry', 40, 10, 36, -77, 1.5, 1.35, null, 120));
+  defenders.push(...formation(game, 'defender', 'spearman', 40, 10, -25, -87, 1.5, 1.38, null, 160));
+  defenders.push(...formation(game, 'defender', 'spearman', 40, 10, 25, -87, 1.5, 1.38, null, 200));
+  defenders.push(...formation(game, 'defender', 'archer', 40, 10, -25, -96, 1.55, 1.42, null, 240));
+  defenders.push(...formation(game, 'defender', 'archer', 40, 10, 25, -96, 1.55, 1.42, null, 280));
 
   const defenseAssets = [
-    buildArcherTower(game, -18.2, -75.5, 'left'),
-    buildArcherTower(game, 18.2, -75.5, 'right'),
+    buildArcherTower(game, -49, -77.5, 'left'),
+    buildArcherTower(game, 49, -77.5, 'right'),
     buildBallista(game),
     buildReinforcedGate(game)
   ];
@@ -565,4 +513,5 @@ export function buildSiegeArena(game) {
     castleAnchor: { x: 0, z: -112, y: siegeTerrainHeightAt(0, -112) },
     counts: { attackers: attackers.length, defenders: defenders.length, defenseValue: SIEGE_RULES.initialDefenseValue }
   };
+  game.siege.fallbackCrowd = buildFallbackSiegeCrowd(THREE, game.scene, attackers, defenders);
 }
