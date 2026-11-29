@@ -1,18 +1,18 @@
 import * as THREE from 'three';
-import { terrainRelief } from './meadow-art.js';
+import { siegeTerrainHeightAt } from './siege-arena.js';
 
 export const CASTLE_PART_LAYOUT = Object.freeze([
-  Object.freeze({ id: 'front-left-tower', role: 'tower', x: -6.35, z: -17.9, yaw: 0, hp: 3.8 }),
-  Object.freeze({ id: 'front-right-tower', role: 'tower', x: 6.35, z: -17.9, yaw: 0, hp: 3.8 }),
-  Object.freeze({ id: 'rear-left-tower', role: 'tower', x: -6.35, z: -28.65, yaw: 0, hp: 3.8 }),
-  Object.freeze({ id: 'rear-right-tower', role: 'tower', x: 6.35, z: -28.65, yaw: 0, hp: 3.8 }),
-  Object.freeze({ id: 'front-left-wall', role: 'front-wall', x: -4.2, z: -17.9, yaw: 0, hp: 2.8 }),
-  Object.freeze({ id: 'front-right-wall', role: 'front-wall', x: 4.2, z: -17.9, yaw: 0, hp: 2.8 }),
-  Object.freeze({ id: 'left-curtain-wall', role: 'side-wall', x: -6.35, z: -23.25, yaw: Math.PI / 2, hp: 3.4 }),
-  Object.freeze({ id: 'right-curtain-wall', role: 'side-wall', x: 6.35, z: -23.25, yaw: Math.PI / 2, hp: 3.4 }),
-  Object.freeze({ id: 'rear-curtain-wall', role: 'rear-wall', x: 0, z: -28.65, yaw: 0, hp: 3.4 }),
-  Object.freeze({ id: 'gatehouse', role: 'gatehouse', x: 0, z: -17.92, yaw: 0, hp: 3.2 }),
-  Object.freeze({ id: 'keep', role: 'keep', x: 0, z: -23.25, yaw: 0, hp: 5.2 })
+  Object.freeze({ id: 'front-left-tower', role: 'tower', x: -6.35, z: -106.65, yaw: 0, hp: 3.8 }),
+  Object.freeze({ id: 'front-right-tower', role: 'tower', x: 6.35, z: -106.65, yaw: 0, hp: 3.8 }),
+  Object.freeze({ id: 'rear-left-tower', role: 'tower', x: -6.35, z: -117.4, yaw: 0, hp: 3.8 }),
+  Object.freeze({ id: 'rear-right-tower', role: 'tower', x: 6.35, z: -117.4, yaw: 0, hp: 3.8 }),
+  Object.freeze({ id: 'front-left-wall', role: 'front-wall', x: -4.2, z: -106.65, yaw: 0, hp: 2.8 }),
+  Object.freeze({ id: 'front-right-wall', role: 'front-wall', x: 4.2, z: -106.65, yaw: 0, hp: 2.8 }),
+  Object.freeze({ id: 'left-curtain-wall', role: 'side-wall', x: -6.35, z: -112, yaw: Math.PI / 2, hp: 3.4 }),
+  Object.freeze({ id: 'right-curtain-wall', role: 'side-wall', x: 6.35, z: -112, yaw: Math.PI / 2, hp: 3.4 }),
+  Object.freeze({ id: 'rear-curtain-wall', role: 'rear-wall', x: 0, z: -117.4, yaw: 0, hp: 3.4 }),
+  Object.freeze({ id: 'gatehouse', role: 'gatehouse', x: 0, z: -106.652, yaw: 0, hp: 3.2 }),
+  Object.freeze({ id: 'keep', role: 'keep', x: 0, z: -112, yaw: 0, hp: 5.2 })
 ]);
 
 const STONE = '#b9b19f';
@@ -75,7 +75,7 @@ function addPartState(game, layout, baseY, config, build) {
     burnVisuals: [],
     destroyed: false,
     collisionEntries: [],
-    physicsBounds: { minX: -9.5, maxX: 9.5, minZ: -32, maxZ: -13.5 },
+    physicsBounds: { minX: -9.5, maxX: 9.5, minZ: -120, maxZ: -102 },
     fragmentSpanX: config.fragmentSpanX,
     fragmentSpanZ: config.fragmentSpanZ
   };
@@ -316,8 +316,8 @@ export function buildDestructibleCastle(game) {
   }
 
   const centerX = 0;
-  const centerZ = -23.25;
-  const baseY = -.12 + terrainRelief(centerX, centerZ);
+  const centerZ = -112;
+  const baseY = siegeTerrainHeightAt(centerX, centerZ);
   game.castleParts = [];
   game.castleDestroyedParts = 0;
 
@@ -335,7 +335,7 @@ export function buildDestructibleCastle(game) {
       game.scene,
       new THREE.BoxGeometry(1.05, .12, .78),
       material(index % 2 ? '#bcb29f' : '#d0c3aa'),
-      [-.0 + (index % 2 ? .16 : -.16), baseY + .015, -15.85 + index * .78],
+      [-.0 + (index % 2 ? .16 : -.16), baseY + .015, -104.6 + index * .78],
       [0, index % 2 ? .06 : -.04, 0]
     );
     paver.castShadow = false;
