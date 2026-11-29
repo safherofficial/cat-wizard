@@ -146,7 +146,7 @@ class FrogWizardGame {
       const brace=new THREE.Mesh(new THREE.BoxGeometry(width*.82,height*.11,.12),new THREE.MeshStandardMaterial({color:'#c49b70'}));brace.position.y=height*.38;brace.rotation.z=Math.PI/4;group.add(brace);
     }
     const edge=new THREE.LineSegments(new THREE.EdgesGeometry(body.geometry),new THREE.LineBasicMaterial({color:'#1e1820',transparent:true,opacity:.35}));edge.position.copy(body.position);group.add(edge);
-    const propState={group,body,mat,type,baseColor:palette[type],restoreColor:({crate:'#956342',barrel:'#70452f',vase:'#a66f70',stone:'#686b7a'})[type],height,hp,radius:Math.max(.38,width*.58),velocity:new THREE.Vector2(),spin:rand(-.2,.2),frozen:0,burning:null,burnVisuals:[],destroyed:false};
+    const propState={group,body,mat,type,baseColor:palette[type],height,hp,radius:Math.max(.38,width*.58),velocity:new THREE.Vector2(),spin:rand(-.2,.2),burning:null,burnVisuals:[],destroyed:false};
     this.props.push(propState);this.obstacles.push(propState);
   }
 
@@ -727,8 +727,6 @@ class FrogWizardGame {
       !isFireballCombustible(prop.type)
     ) return false;
 
-    // Fire melts an existing frost status before taking hold.
-    prop.frozen = 0;
     prop.mat.color.set('#d98a42');
     prop.mat.emissive.set('#ff5a1f');
     prop.mat.emissiveIntensity = .72;
@@ -937,16 +935,6 @@ class FrogWizardGame {
       if (prop.burning) {
         this.updateBurningProp(prop, dt);
         if (prop.destroyed) return;
-      }
-
-      if (prop.frozen > 0) {
-        prop.frozen = Math.max(0, prop.frozen - dt);
-        if (!prop.frozen) {
-          prop.mat.color.set(prop.restoreColor);
-          prop.mat.emissive.set('#000000');
-          prop.mat.emissiveIntensity = 0;
-        }
-        return;
       }
 
       prop.group.position.x += prop.velocity.x * dt;
