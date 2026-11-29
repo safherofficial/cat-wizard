@@ -15,8 +15,8 @@ function units(count, faction) {
 
 function sampleSiege() {
   return {
-    attackers: units(22, 'attacker'),
-    defenders: units(32, 'defender'),
+    attackers: units(160, 'attacker'),
+    defenders: units(320, 'defender'),
     defenseAssets: [
       { defenseValue: 2, destroyed: false },
       { defenseValue: 2, destroyed: false },
@@ -26,11 +26,14 @@ function sampleSiege() {
   };
 }
 
-test('the siege has exactly three charges and requires at least 40% enemy casualties', () => {
+test('the siege gives the blue army a permanent 1:2 numerical disadvantage', () => {
   assert.equal(SIEGE_RULES.maxCasts, 3);
-  assert.equal(SIEGE_RULES.initialAttackers, 22);
-  assert.equal(SIEGE_RULES.initialDefenders, 32);
-  assert.equal(Math.ceil(32 * SIEGE_RULES.minimumEnemyCasualtyRatio), 13);
+  assert.equal(SIEGE_RULES.initialAttackers, 160);
+  assert.equal(SIEGE_RULES.initialDefenders, 320);
+  assert.equal(SIEGE_RULES.initialAttackers * 2, SIEGE_RULES.initialDefenders);
+  assert.equal(Math.ceil(320 * SIEGE_RULES.minimumEnemyCasualtyRatio), 128);
+  assert.equal(SIEGE_RULES.blastRadius, 13.2);
+  assert.equal(SIEGE_RULES.initialDefenseValue, 27);
 });
 
 test('a siege cannot be decided until all three valid casts have resolved', () => {
@@ -40,30 +43,30 @@ test('a siege cannot be decided until all three valid casts have resolved', () =
   assert.equal(result.victory, false);
 });
 
-test('13 enemy casualties plus 7 destroyed defence points produces a costly victory', () => {
+test('200 enemy casualties and broken fortifications can turn the 1:2 siege into a costly victory', () => {
   const siege = sampleSiege();
-  siege.defenders.slice(0, 13).forEach(unit => { unit.alive = false; });
+  siege.defenders.slice(0, 200).forEach(unit => { unit.alive = false; });
   siege.defenseAssets[0].destroyed = true;
   siege.defenseAssets[1].destroyed = true;
   siege.defenseAssets[2].destroyed = true;
 
   const result = evaluateSiege(siege, 3);
-  assert.equal(result.enemyCasualties, 13);
-  assert.equal(result.requiredCasualties, 13);
-  assert.equal(result.defenseValue, 2);
-  assert.equal(result.defenderPower, 21);
-  assert.equal(result.attackersAlive, 22);
+  assert.equal(result.enemyCasualties, 200);
+  assert.equal(result.requiredCasualties, 128);
+  assert.equal(result.defenseValue, 6);
+  assert.equal(result.defenderPower, 126);
+  assert.equal(result.attackersAlive, 160);
   assert.equal(result.victory, true);
   assert.equal(result.tier, 'costly');
 });
 
-test('fewer than 13 enemy casualties always fails, even after every defence is destroyed', () => {
+test('fewer than 128 enemy casualties always fails, even after every defence is destroyed', () => {
   const siege = sampleSiege();
-  siege.defenders.slice(0, 12).forEach(unit => { unit.alive = false; });
+  siege.defenders.slice(0, 127).forEach(unit => { unit.alive = false; });
   siege.defenseAssets.forEach(asset => { asset.destroyed = true; });
 
   const result = evaluateSiege(siege, 3);
-  assert.equal(result.enemyCasualties, 12);
+  assert.equal(result.enemyCasualties, 127);
   assert.equal(result.defenseValue, 0);
   assert.equal(result.reason, 'insufficient-casualties');
   assert.equal(result.victory, false);
@@ -71,12 +74,11 @@ test('fewer than 13 enemy casualties always fails, even after every defence is d
 
 test('meeting the casualty threshold is not enough while enemy power still exceeds our survivors', () => {
   const siege = sampleSiege();
-  siege.defenders.slice(0, 13).forEach(unit => { unit.alive = false; });
-  siege.defenseAssets[0].destroyed = true;
+  siege.defenders.slice(0, 128).forEach(unit => { unit.alive = false; });
 
   const result = evaluateSiege(siege, 3);
-  assert.equal(result.enemyCasualties, 13);
-  assert.equal(result.defenderPower, 26);
+  assert.equal(result.enemyCasualties, 128);
+  assert.equal(result.defenderPower, 219);
   assert.equal(result.reason, 'outnumbered');
   assert.equal(result.victory, false);
 });
