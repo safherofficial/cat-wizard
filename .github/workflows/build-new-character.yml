@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feat/replace-main-character
+      - fix/staff-rigging
   workflow_dispatch:
 
 permissions:
@@ -21,7 +22,7 @@ jobs:
       - name: Checkout feature branch
         uses: actions/checkout@v4
         with:
-          ref: feat/replace-main-character
+          ref: ${{ github.ref_name }}
           fetch-depth: 0
 
       - name: Install Blender and archive utilities
@@ -70,7 +71,7 @@ jobs:
             echo "Generated GLB is already up to date."
           else
             git commit -m "build: add optimized animated wizard GLB [skip ci]"
-            git push origin HEAD:feat/replace-main-character
+            git push origin "HEAD:${GITHUB_REF_NAME}"
           fi
 
       - name: Upload conversion audit and visual previews

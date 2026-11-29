@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 import bpy
-from mathutils import Quaternion, Vector
+from mathutils import Matrix, Quaternion, Vector
 
 
 def arguments():
@@ -138,12 +138,12 @@ def rotate_pose_bone_about_character_axis(armature, bone_name, world_axis, angle
     return True
 
 
-def set_arm_relax_pose(armature, amount_degrees, swing_degrees=0.0, left_swing=0.0):
-    amount = math.radians(amount_degrees)
-    swing = math.radians(swing_degrees)
+def set_arm_relax_pose(armature, amount_degrees, swing_degrees=0.0, left_swing=0.0, side_amounts=None):
     left_swing = math.radians(left_swing)
+    side_amounts = side_amounts or {}
 
     for side, swing_value in (("L", left_swing), ("R", -left_swing)):
+        amount = math.radians(float(side_amounts.get(side, amount_degrees)))
         shoulder = f"shoulder.{side}"
         upper_arm = f"upper_arm.{side}"
         bone = armature.data.bones.get(shoulder)
@@ -160,6 +160,267 @@ def set_arm_relax_pose(armature, amount_degrees, swing_degrees=0.0, left_swing=0
             )
 
 
+def find_staff_and_hand_side(meshes, armature):
+    staff_objects = [
+        obj for obj in meshes
+        if any(token in obj.name.lower() for token in ("staff", "wand"))
+    ]
+    if not staff_objects:
+        raise RuntimeError("The supplied character has no Staff/Wand mesh to attach to the rig.")
+
+    primary_staff = next(
+        (obj for obj in staff_objects if obj.name.lower().split(".")[0] == "staff"),
+        staff_objects[0]
+    )
+    bounds = [Vector(corner) for corner in primary_staff.bound_box]
+    local_center = sum(bounds, Vector((0.0, 0.0, 0.0))) / len(bounds)
+    staff_center_world = primary_staff.matrix_world @ local_center
+
+    distances = {}
+    for side in ("L", "R"):
+        hand = armature.pose.bones.get(f"hand.{side}")
+        if hand is None:
+            continue
+        hand_head_world = armature.matrix_world @ hand.head
+        distances[side] = (staff_center_world - hand_head_world).length
+
+    if not distances:
+        raise RuntimeError("The humanoid rig has no usable left or right hand bone.")
+    hand_side = min(distances, key=distances.get)
+    return staff_objects, primary_staff, hand_side, distances
+
+
+def evaluated_palm_center(hand_meshes, armature, hand_side):
+    hand_bone_name = f"hand.{hand_side}"
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    weighted_points = []
+    total_weight = 0.0
+    weighted_center = Vector((0.0, 0.0, 0.0))
+    influenced_vertices = 0
+
+    for hand_mesh in hand_meshes:
+        vertex_group = hand_mesh.vertex_groups.get(hand_bone_name)
+        if vertex_group is None:
+            continue
+        evaluated_object = hand_mesh.evaluated_get(depsgraph)
+        evaluated_mesh = evaluated_object.to_mesh()
+        try:
+            source_vertices = hand_mesh.data.vertices
+            for vertex in evaluated_mesh.vertices:
+                source_vertex = source_vertices[vertex.index]
+                weight = sum(
+                    assignment.weight
+                    for assignment in source_vertex.groups
+                    if assignment.group == vertex_group.index
+                )
+                if weight < 0.05:
+                    continue
+                world_position = evaluated_object.matrix_world @ vertex.co
+                weighted_center += world_position * weight
+                total_weight += weight
+                influenced_vertices += 1
+        finally:
+            evaluated_object.to_mesh_clear()
+
+    if total_weight > 1e-6 and influenced_vertices >= 4:
+        return weighted_center / total_weight, {
+            "method": "evaluated-hand-mesh-weights",
+            "vertex_count": influenced_vertices,
+        }
+
+    hand_pose = armature.pose.bones.get(hand_bone_name)
+    if hand_pose is None:
+        raise RuntimeError(f"Cannot locate palm geometry or bone {hand_bone_name}.")
+    hand_head_world = armature.matrix_world @ hand_pose.head
+    hand_tail_world = armature.matrix_world @ hand_pose.tail
+    return hand_head_world.lerp(hand_tail_world, 0.46), {
+        "method": "hand-bone-midpoint-fallback",
+        "vertex_count": 0,
+    }
+
+
+def staff_long_axis_world(primary_staff):
+    local_bounds = [Vector(corner) for corner in primary_staff.bound_box]
+    local_min = Vector(tuple(min(point[i] for point in local_bounds) for i in range(3)))
+    local_max = Vector(tuple(max(point[i] for point in local_bounds) for i in range(3)))
+    local_size = local_max - local_min
+    axis_index = max(range(3), key=lambda index: local_size[index])
+    if local_size[axis_index] <= 1e-5:
+        raise RuntimeError("The Staff mesh has no measurable long axis.")
+    local_axis = Vector((0.0, 0.0, 0.0))
+    local_axis[axis_index] = 1.0
+    return (primary_staff.matrix_world.to_3x3() @ local_axis).normalized()
+
+
+def curl_fingers_toward_staff(armature, hand_meshes, primary_staff, hand_side):
+    # The Staff's intended line runs through the palm centre. Curl each finger
+    # toward that line so the hand actually closes around the shaft instead of
+    # merely placing an open palm beside it.
+    palm_center, palm_source = evaluated_palm_center(hand_meshes, armature, hand_side)
+    staff_axis = staff_long_axis_world(primary_staff)
+    chains = (
+        (f"hand.{hand_side}.001", f"hand.{hand_side}.002", 34.0, 42.0),
+        (f"hand.{hand_side}.003", f"hand.{hand_side}.004", 34.0, 42.0),
+        (f"hand.{hand_side}.005", f"hand.{hand_side}.006", 34.0, 42.0),
+        (f"hand.{hand_side}.007", f"hand.{hand_side}.008", 34.0, 42.0),
+        (f"hand.{hand_side}.009", f"hand.{hand_side}.010", 28.0, 36.0),
+    )
+    applied = []
+
+    for base_name, middle_name, base_degrees, middle_degrees in chains:
+        base_bone = armature.pose.bones.get(base_name)
+        middle_bone = armature.pose.bones.get(middle_name)
+        if base_bone is None or middle_bone is None:
+            continue
+
+        base_head = armature.matrix_world @ base_bone.head
+        base_tail = armature.matrix_world @ base_bone.tail
+        base_direction = (base_tail - base_head).normalized()
+        base_midpoint = base_head.lerp(base_tail, 0.55)
+        base_axis_point = palm_center + staff_axis * (base_midpoint - palm_center).dot(staff_axis)
+        base_target = base_axis_point - base_midpoint
+        base_target -= base_direction * base_target.dot(base_direction)
+
+        if base_target.length < 1e-4:
+            continue
+        base_rotation_axis = base_direction.cross(base_target.normalized())
+        if base_rotation_axis.length < 1e-4:
+            continue
+        base_rotation_axis.normalize()
+        rotate_pose_bone_about_character_axis(
+            armature, base_name, base_rotation_axis, math.radians(base_degrees)
+        )
+        bpy.context.view_layer.update()
+
+        middle_head = armature.matrix_world @ middle_bone.head
+        middle_tail = armature.matrix_world @ middle_bone.tail
+        middle_direction = (middle_tail - middle_head).normalized()
+        middle_midpoint = middle_head.lerp(middle_tail, 0.55)
+        middle_axis_point = palm_center + staff_axis * (middle_midpoint - palm_center).dot(staff_axis)
+        middle_target = middle_axis_point - middle_midpoint
+        middle_target -= middle_direction * middle_target.dot(middle_direction)
+
+        if middle_target.length < 1e-4:
+            continue
+        middle_rotation_axis = middle_direction.cross(middle_target.normalized())
+        if middle_rotation_axis.length < 1e-4:
+            continue
+        middle_rotation_axis.normalize()
+        rotate_pose_bone_about_character_axis(
+            armature, middle_name, middle_rotation_axis, math.radians(middle_degrees)
+        )
+        bpy.context.view_layer.update()
+
+        applied.append({
+            "base_bone": base_name,
+            "middle_bone": middle_name,
+            "base_curl_degrees": base_degrees,
+            "middle_curl_degrees": middle_degrees,
+        })
+
+    if len(applied) < 4:
+        raise RuntimeError(
+            f"Could curl only {len(applied)} finger chains on hand.{hand_side}; expected at least four."
+        )
+    return {
+        "hand_side": hand_side,
+        "palm_target_source": palm_source,
+        "staff_axis_world": [round(value, 5) for value in staff_axis],
+        "curled_chains": applied,
+    }
+
+
+def capture_hand_grip_pose(armature, hand_side):
+    names = [f"hand.{hand_side}.{index:03d}" for index in range(1, 11)]
+    rotations = {}
+    for name in names:
+        pose_bone = armature.pose.bones.get(name)
+        if pose_bone is not None:
+            rotations[name] = pose_bone.rotation_quaternion.copy()
+    if len(rotations) < 8:
+        raise RuntimeError(
+            f"Only {len(rotations)} finger joints were captured on hand.{hand_side}; expected eight or more."
+        )
+    return rotations
+
+
+def attach_staff_to_hand(staff_objects, primary_staff, hand_meshes, armature, hand_side, ground_height=0.035):
+    hand_bone_name = f"hand.{hand_side}"
+    hand_pose = armature.pose.bones.get(hand_bone_name)
+    if hand_pose is None:
+        raise RuntimeError(f"Cannot attach the Staff: bone {hand_bone_name} is missing.")
+
+    # Align to the deformed palm mesh, not merely the wrist-bone origin. This
+    # accounts for the hand mesh's real skin weights and the posed elbow.
+    hand_grip_world, palm_source = evaluated_palm_center(hand_meshes, armature, hand_side)
+
+    # Find the Staff's true long local axis, then align the palm with a point
+    # along it that leaves the lower tip close to the floor.
+    local_bounds = [Vector(corner) for corner in primary_staff.bound_box]
+    local_min = Vector(tuple(min(point[i] for point in local_bounds) for i in range(3)))
+    local_max = Vector(tuple(max(point[i] for point in local_bounds) for i in range(3)))
+    local_size = local_max - local_min
+    axis_index = max(range(3), key=lambda index: local_size[index])
+    if local_size[axis_index] <= 1e-5:
+        raise RuntimeError("The Staff mesh has no measurable long axis.")
+
+    local_axis = Vector((0.0, 0.0, 0.0))
+    local_axis[axis_index] = 1.0
+    world_axis = primary_staff.matrix_world.to_3x3() @ local_axis
+    if abs(world_axis.z) < 0.5:
+        raise RuntimeError("The Staff long axis is not vertical enough for a grounded wizard hold.")
+
+    if world_axis.z >= 0:
+        local_bottom = local_min[axis_index]
+        local_top = local_max[axis_index]
+    else:
+        local_bottom = local_max[axis_index]
+        local_top = local_min[axis_index]
+
+    vertical_span = abs(world_axis.z) * local_size[axis_index]
+    if vertical_span <= 1e-4:
+        raise RuntimeError("The Staff has an invalid vertical span.")
+
+    grip_fraction = max(0.12, min(0.88, (hand_grip_world.z - ground_height) / vertical_span))
+    local_grip = (local_min + local_max) * 0.5
+    local_grip[axis_index] = local_bottom + (local_top - local_bottom) * grip_fraction
+    current_grip_world = primary_staff.matrix_world @ local_grip
+    translation_delta = hand_grip_world - current_grip_world
+
+    attached_names = []
+    for staff in staff_objects:
+        target_world = staff.matrix_world.copy()
+        target_world.translation += translation_delta
+        staff.parent = armature
+        staff.parent_type = "BONE"
+        staff.parent_bone = hand_bone_name
+        staff.matrix_parent_inverse = Matrix.Identity(4)
+        staff.matrix_world = target_world
+        attached_names.append(staff.name)
+
+    bpy.context.view_layer.update()
+    aligned_grip_world = primary_staff.matrix_world @ local_grip
+    grip_error = (aligned_grip_world - hand_grip_world).length
+    staff_bottom_world_z = min(
+        (primary_staff.matrix_world @ Vector(corner)).z
+        for corner in primary_staff.bound_box
+    )
+    if grip_error > 0.025:
+        raise RuntimeError(
+            f"Staff-to-hand alignment failed: {grip_error:.4f} m error at {hand_bone_name}."
+        )
+
+    return {
+        "staff_objects": attached_names,
+        "hand_bone": hand_bone_name,
+        "palm_target_source": palm_source,
+        "grip_fraction_from_bottom": round(grip_fraction, 4),
+        "grip_error_m": round(grip_error, 5),
+        "staff_bottom_world_z_m": round(staff_bottom_world_z, 4),
+        "hand_grip_world": [round(value, 4) for value in hand_grip_world],
+    }
+
+
 def set_bone_sway(armature, bone_name, axis, angle):
     if abs(angle) < 1e-8:
         return
@@ -174,7 +435,7 @@ def reset_pose(armature):
         pose_bone.rotation_quaternion = (1, 0, 0, 0)
 
 
-def key_pose(armature, root, frame, root_location, pose_values):
+def key_pose(armature, root, frame, root_location, pose_values, hand_grip_pose):
     scene = bpy.context.scene
     scene.frame_set(frame)
     reset_pose(armature)
@@ -184,17 +445,35 @@ def key_pose(armature, root, frame, root_location, pose_values):
         armature,
         pose_values.get("arm_relax", 28.0),
         pose_values.get("arm_swing", 0.0),
-        pose_values.get("left_swing", 0.0)
+        pose_values.get("left_swing", 0.0),
+        pose_values.get("arm_relax_sides")
     )
+    staff_side = pose_values.get("staff_side")
+    staff_elbow_bend = float(pose_values.get("staff_elbow_bend", 0.0))
+    if staff_side and abs(staff_elbow_bend) > 1e-4:
+        upper_arm = armature.data.bones.get(f"upper_arm.{staff_side}")
+        side_sign = 1.0 if upper_arm and upper_arm.head_local.x > 0 else -1.0
+        set_bone_sway(
+            armature, f"forearm.{staff_side}", (0, 1, 0),
+            -side_sign * math.radians(staff_elbow_bend)
+        )
     set_bone_sway(armature, "spine.002", (1, 0, 0), math.radians(pose_values.get("spine_lean", 0.0)))
     set_bone_sway(armature, "spine.003", (0, 1, 0), math.radians(pose_values.get("spine_twist", 0.0)))
     set_bone_sway(armature, "spine.004", (1, 0, 0), math.radians(pose_values.get("head_tilt", 0.0)))
+
+    # Finger curl is held consistently through Idle, Walk, Run, Cast and Hit.
+    for bone_name, rotation in hand_grip_pose.items():
+        pose_bone = armature.pose.bones.get(bone_name)
+        if pose_bone is not None:
+            pose_bone.rotation_mode = "QUATERNION"
+            pose_bone.rotation_quaternion = rotation
 
     animated_bones = (
         "shoulder.L", "shoulder.R",
         "upper_arm.L", "upper_arm.R",
         "forearm.L", "forearm.R",
         "spine.002", "spine.003", "spine.004",
+        *hand_grip_pose.keys(),
     )
     for bone_name in animated_bones:
         pose_bone = armature.pose.bones.get(bone_name)
@@ -221,7 +500,7 @@ def add_action_track(obj, action, name, end_frame):
     return track
 
 
-def build_animation(armature, root, name, fps, frames):
+def build_animation(armature, root, name, fps, frames, hand_grip_pose):
     frame_end = frames[-1][0]
     scene = bpy.context.scene
     scene.render.fps = fps
@@ -246,7 +525,8 @@ def build_animation(armature, root, name, fps, frames):
             root,
             frame,
             (base_root.x, base_root.y, base_root.z + bob),
-            values
+            values,
+            hand_grip_pose
         )
         root.keyframe_insert(data_path="location", frame=frame, group="CharacterRoot")
 
@@ -260,13 +540,15 @@ def build_animation(armature, root, name, fps, frames):
     return frame_end
 
 
-def build_animation_library(armature, root):
+def build_animation_library(armature, root, staff_side, hand_grip_pose):
     fps = 30
+    free_side = "R" if staff_side == "L" else "L"
+    idle_arm_relax = {staff_side: 36.0, free_side: 58.0}
     clips = {
         "Idle": [
-            (1, 0.000, {"arm_relax": 30, "spine_lean": 0.0, "spine_twist": -0.5, "head_tilt": 0.0}),
-            (16, 0.012, {"arm_relax": 31, "spine_lean": 0.5, "spine_twist": 0.6, "head_tilt": -0.4}),
-            (31, 0.000, {"arm_relax": 30, "spine_lean": 0.0, "spine_twist": -0.5, "head_tilt": 0.0}),
+            (1, 0.000, {"arm_relax": 30, "arm_relax_sides": idle_arm_relax, "staff_side": staff_side, "staff_elbow_bend": 42.0, "spine_lean": 0.0, "spine_twist": -0.5, "head_tilt": 0.0}),
+            (16, 0.012, {"arm_relax": 30, "arm_relax_sides": idle_arm_relax, "staff_side": staff_side, "staff_elbow_bend": 42.0, "spine_lean": 0.5, "spine_twist": 0.6, "head_tilt": -0.4}),
+            (31, 0.000, {"arm_relax": 30, "arm_relax_sides": idle_arm_relax, "staff_side": staff_side, "staff_elbow_bend": 42.0, "spine_lean": 0.0, "spine_twist": -0.5, "head_tilt": 0.0}),
         ],
         "Walk": [
             (1, 0.000, {"arm_relax": 28, "arm_swing": -7, "spine_lean": 1.5, "spine_twist": -1.5}),
@@ -303,7 +585,7 @@ def build_animation_library(armature, root):
 
     end_frames = {}
     for name, frames in clips.items():
-        end_frames[name] = build_animation(armature, root, name, fps, frames)
+        end_frames[name] = build_animation(armature, root, name, fps, frames, hand_grip_pose)
 
     reset_pose(armature)
     root.location.z = 0
@@ -444,13 +726,37 @@ def main():
     root, source_height, scale = parent_to_root(imported_objects)
     bpy.context.view_layer.update()
 
-    # Start with a relaxed, neutral pose rather than the source's wide T-pose.
-    reset_pose(armature)
-    set_arm_relax_pose(armature, 30)
-    bpy.context.view_layer.update()
+    # Resolve which hand is nearest the supplied staff before creating clips.
+    staff_objects, primary_staff, staff_side, hand_distances = find_staff_and_hand_side(meshes, armature)
+    free_side = "R" if staff_side == "L" else "L"
+    idle_arm_relax = {staff_side: 36.0, free_side: 58.0}
 
-    # Generate five named clips from the imported skeleton.
-    animation_end_frames = build_animation_library(armature, root)
+    # Establish the same asymmetric, non-T-pose Idle stance that will be keyed
+    # into the exported animation, then attach the staff to the actual hand bone.
+    reset_pose(armature)
+    set_arm_relax_pose(armature, 30, side_amounts=idle_arm_relax)
+    upper_arm = armature.data.bones.get(f"upper_arm.{staff_side}")
+    side_sign = 1.0 if upper_arm and upper_arm.head_local.x > 0 else -1.0
+    set_bone_sway(armature, f"forearm.{staff_side}", (0, 1, 0), -side_sign * math.radians(42.0))
+    bpy.context.view_layer.update()
+    hand_meshes = [
+        obj for obj in meshes
+        if obj.vertex_groups.get(f"hand.{staff_side}") is not None
+    ]
+    finger_curl = curl_fingers_toward_staff(
+        armature, hand_meshes, primary_staff, staff_side
+    )
+    hand_grip_pose = capture_hand_grip_pose(armature, staff_side)
+    bpy.context.view_layer.update()
+    staff_attachment = attach_staff_to_hand(
+        staff_objects, primary_staff, hand_meshes, armature, staff_side
+    )
+
+    # Generate five named clips from the imported skeleton. The captured
+    # finger pose is preserved in every clip so the prop never slips away.
+    animation_end_frames = build_animation_library(
+        armature, root, staff_side, hand_grip_pose
+    )
 
     # Export only the character hierarchy; preview cameras and lights are added later.
     bpy.ops.object.select_all(action="DESELECT")
@@ -495,6 +801,23 @@ def main():
     if not glb.get("images"):
         raise RuntimeError("GLB texture was not embedded.")
 
+    # Fail the build unless the staff is exported as a child of the selected
+    # hand joint, not as a detached prop below the character root.
+    node_by_name = {node.get("name"): index for index, node in enumerate(glb.get("nodes", []))}
+    staff_node_index = node_by_name.get(primary_staff.name)
+    if staff_node_index is None:
+        raise RuntimeError(f"Exported GLB is missing staff node {primary_staff.name}.")
+    parent_by_node = {}
+    for parent_index, node in enumerate(glb.get("nodes", [])):
+        for child_index in node.get("children", []):
+            parent_by_node[child_index] = parent_index
+    parent_index = parent_by_node.get(staff_node_index)
+    parent_name = glb["nodes"][parent_index].get("name") if parent_index is not None else None
+    if parent_name != f"hand.{staff_side}":
+        raise RuntimeError(
+            f"Exported Staff parent is {parent_name!r}; expected hand.{staff_side}."
+        )
+
     # Capture the Idle action in four directions for a visual audit.
     for obj in (armature, root):
         for track in obj.animation_data.nla_tracks:
@@ -527,10 +850,23 @@ def main():
             "required_animation_names": required,
             "animation_end_frames": animation_end_frames,
         },
+        "rigging": {
+            "staff_attachment": staff_attachment,
+            "staff_hand_distance_before_attachment_m": {
+                side: round(distance, 4) for side, distance in hand_distances.items()
+            },
+            "exported_staff_parent": parent_name,
+            "idle_arm_relax_degrees": idle_arm_relax,
+            "finger_curl": finger_curl,
+            "animated_grip_joint_count": len(hand_grip_pose),
+        },
         "blender_version": bpy.app.version_string,
         "notes": [
             "The supplied FBX contains a rig but no source animation clips.",
-            "Idle, Walk, Run, Cast and Hit were authored as restrained procedural skeletal clips.",
+            "Idle, Walk, Run, Cast and Hit were authored as procedural skeletal clips.",
+            "Idle uses a deliberately asymmetric resting stance: the staff arm is relaxed but angled down, and the free arm hangs lower.",
+            "The Staff mesh is bone-parented to the nearest humanoid hand and its grip point is aligned to the evaluated palm mesh.",
+            "All five finger chains curl toward the Staff axis and their local rotations are keyed in every animation clip.",
             "Base-color image from the ZIP was rebound to the FBX BakePainting material and embedded in the GLB.",
         ],
     }
