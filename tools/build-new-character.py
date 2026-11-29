@@ -173,7 +173,7 @@ def find_staff_and_hand_side(meshes, armature):
         staff_objects[0]
     )
     bounds = [Vector(corner) for corner in primary_staff.bound_box]
-    local_center = sum(bounds, Vector()) / len(bounds)
+    local_center = sum(bounds, Vector((0.0, 0.0, 0.0))) / len(bounds)
     staff_center_world = primary_staff.matrix_world @ local_center
 
     distances = {}
