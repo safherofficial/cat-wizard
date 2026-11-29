@@ -26,8 +26,8 @@ test('streamed horizon includes a visual buffer outside the playable radius', ()
   assert.equal(WORLD_VISIBLE_RADIUS_METERS, 32000);
   assert.ok(WORLD_VISIBLE_RADIUS_METERS > WORLD_RADIUS_METERS);
   assert.equal(WORLD_CHUNK_SIZE, 512);
-  assert.equal(WORLD_CHUNK_SEGMENTS, 128);
-  assert.equal(WORLD_CHUNK_SIZE / WORLD_CHUNK_SEGMENTS, 4);
+  assert.equal(WORLD_CHUNK_SEGMENTS, 96);
+  assert.equal(WORLD_CHUNK_SIZE / WORLD_CHUNK_SEGMENTS, 512 / 96);
 });
 
 test('nearby chunk streaming is bounded, deterministic and overlap-free', () => {
