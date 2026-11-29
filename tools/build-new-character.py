@@ -252,25 +252,25 @@ def evaluated_palm_center(hand_meshes, armature, hand_side):
     }
 
 
-def staff_long_axis_world(primary_staff):
-    local_bounds = [Vector(corner) for corner in primary_staff.bound_box]
+def prop_long_axis_world(prop):
+    local_bounds = [Vector(corner) for corner in prop.bound_box]
     local_min = Vector(tuple(min(point[i] for point in local_bounds) for i in range(3)))
     local_max = Vector(tuple(max(point[i] for point in local_bounds) for i in range(3)))
     local_size = local_max - local_min
     axis_index = max(range(3), key=lambda index: local_size[index])
     if local_size[axis_index] <= 1e-5:
-        raise RuntimeError("The Staff mesh has no measurable long axis.")
+        raise RuntimeError(f"{prop.name} has no measurable long axis.")
     local_axis = Vector((0.0, 0.0, 0.0))
     local_axis[axis_index] = 1.0
-    return (primary_staff.matrix_world.to_3x3() @ local_axis).normalized()
+    return (prop.matrix_world.to_3x3() @ local_axis).normalized()
 
 
-def curl_fingers_toward_staff(armature, hand_meshes, primary_staff, hand_side):
-    # The Staff's intended line runs through the palm centre. Curl each finger
-    # toward that line so the hand actually closes around the shaft instead of
-    # merely placing an open palm beside it.
+def curl_fingers_toward_prop_axis(armature, hand_meshes, prop, hand_side):
+    # Curl each finger chain toward the long axis of the prop passing through
+    # the palm. The same geometry-based grip works for the Staff shaft and the
+    # Book spine, while each hand retains its own captured pose.
     palm_center, palm_source = evaluated_palm_center(hand_meshes, armature, hand_side)
-    staff_axis = staff_long_axis_world(primary_staff)
+    prop_axis = prop_long_axis_world(prop)
     chains = (
         (f"hand.{hand_side}.001", f"hand.{hand_side}.002", 34.0, 42.0),
         (f"hand.{hand_side}.003", f"hand.{hand_side}.004", 34.0, 42.0),
@@ -290,7 +290,7 @@ def curl_fingers_toward_staff(armature, hand_meshes, primary_staff, hand_side):
         base_tail = armature.matrix_world @ base_bone.tail
         base_direction = (base_tail - base_head).normalized()
         base_midpoint = base_head.lerp(base_tail, 0.55)
-        base_axis_point = palm_center + staff_axis * (base_midpoint - palm_center).dot(staff_axis)
+        base_axis_point = palm_center + prop_axis * (base_midpoint - palm_center).dot(prop_axis)
         base_target = base_axis_point - base_midpoint
         base_target -= base_direction * base_target.dot(base_direction)
 
@@ -309,7 +309,7 @@ def curl_fingers_toward_staff(armature, hand_meshes, primary_staff, hand_side):
         middle_tail = armature.matrix_world @ middle_bone.tail
         middle_direction = (middle_tail - middle_head).normalized()
         middle_midpoint = middle_head.lerp(middle_tail, 0.55)
-        middle_axis_point = palm_center + staff_axis * (middle_midpoint - palm_center).dot(staff_axis)
+        middle_axis_point = palm_center + prop_axis * (middle_midpoint - palm_center).dot(prop_axis)
         middle_target = middle_axis_point - middle_midpoint
         middle_target -= middle_direction * middle_target.dot(middle_direction)
 
@@ -338,7 +338,8 @@ def curl_fingers_toward_staff(armature, hand_meshes, primary_staff, hand_side):
     return {
         "hand_side": hand_side,
         "palm_target_source": palm_source,
-        "staff_axis_world": [round(value, 5) for value in staff_axis],
+        "prop_axis_world": [round(value, 5) for value in prop_axis],
+        "prop": prop.name,
         "curled_chains": applied,
     }
 
