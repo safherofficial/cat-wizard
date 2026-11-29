@@ -5,3 +5,5 @@ The new wizard package is being converted on this feature branch. The source FBX
 Latest conversion attempt uses the current feature-branch build script.
 
 The conversion script now uses Blender's native FBX importer (ufbx) on Blender 5.
+
+Clip packaging now uses one NLA track per required game animation.
