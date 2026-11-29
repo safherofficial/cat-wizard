@@ -1067,7 +1067,7 @@ class FrogWizardGame {
       ...nearbyTerrain,
       ...this.props.filter(prop => !prop.destroyed).map(prop => prop.group),
       ...(this.siege ? this.siege.units
-        .filter(unit => unit.alive).map(unit => unit.group) : []),
+        .filter(unit => unit.alive && unit.visual).map(unit => unit.group) : []),
       ...(this.siege ? [
         this.siege.fallbackCrowd,
         ...this.scene.children.filter(object =>
@@ -1391,8 +1391,8 @@ class FrogWizardGame {
           .slice(0, MAX_DETAILED_FIREBALL_CASUALTIES)
       );
 
+      hideSiegeCrowdUnits(killed);
       for (const unit of killed) {
-        hideSiegeCrowdUnit(unit);
         if (!detailedCasualties.has(unit)) {
           unit.group.visible = false;
           unit.group.parent?.remove(unit.group);
