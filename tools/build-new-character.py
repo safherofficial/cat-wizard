@@ -1222,9 +1222,9 @@ def main():
             raise RuntimeError(f"Exported GLB is missing Book node {book_mesh.name}.")
         book_parent = parent_by_node.get(book_index)
         book_parent_name = glb["nodes"][book_parent].get("name") if book_parent is not None else None
-        if book_parent_name != "spine.002":
+        if book_parent_name != f"hand.{free_side}":
             raise RuntimeError(
-                f"Exported Book parent is {book_parent_name!r}; expected spine.002."
+                f"Exported Book parent is {book_parent_name!r}; expected hand.{free_side}."
             )
 
     # Capture the Idle action in four directions for a visual audit.
@@ -1274,7 +1274,8 @@ def main():
             },
             "exported_staff_parent": parent_name,
             "idle_arm_relax_degrees": idle_arm_relax,
-            "finger_curl": finger_curl,
+            "staff_finger_curl": staff_finger_curl,
+            "book_finger_curl": book_finger_curl,
             "animated_grip_joint_count": len(hand_grip_pose),
         },
         "blender_version": bpy.app.version_string,
@@ -1283,7 +1284,8 @@ def main():
             "Idle, Walk, Run, Cast and Hit were authored as procedural skeletal clips.",
             "Idle uses a deliberately asymmetric resting stance: the staff arm is relaxed but angled down, and the free arm hangs lower.",
             "The Staff mesh is bone-parented to the nearest humanoid hand and its grip point is aligned to the evaluated palm mesh.",
-            "All five finger chains curl toward the Staff axis and their local rotations are keyed in every animation clip.",
+            "The Book is attached to the opposite hand: its nearest long edge is aligned to the evaluated palm and it follows that hand bone.",
+            "Finger chains on both hands curl around their held prop and their local rotations are keyed in every animation clip.",
             "The Hat is rigidly weighted 100% to the head joint spine.006 to prevent deformation from unrelated torso/arm weights.",
             "The Book is bone-parented to spine.002 so it follows torso lean and twist instead of remaining attached to the world root.",
             "Base-color image from the ZIP was rebound to the FBX BakePainting material and embedded in the GLB.",
