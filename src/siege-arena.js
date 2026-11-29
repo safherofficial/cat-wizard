@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { SIEGE_RULES } from './siege-rules.js';
 
+export const SIEGE_CAMERA_PITCH = 0.94;
+
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const smoothstep = (a, b, value) => {
   const t = clamp((value - a) / (b - a), 0, 1);
