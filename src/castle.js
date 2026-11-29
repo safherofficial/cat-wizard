@@ -80,13 +80,18 @@ function addPartState(game, layout, baseY, config, build) {
     fragmentSpanZ: config.fragmentSpanZ
   };
 
-  const addCollider = (localX, localY, localZ, projectileRadius, playerRadius = .42) => {
+  const addCollider = (localX, localY, localZ, projectileRadius, playerRadius, {
+    playerCollision = true,
+    projectileCollision = true
+  } = {}) => {
     const offset = rotateOffset(localX, localZ, layout.yaw);
     const entry = {
       x: layout.x + offset.x,
       z: layout.z + offset.z,
-      radius: playerRadius,
-      playerRadius,
+      radius: playerCollision ? playerRadius : 0,
+      playerRadius: playerCollision ? playerRadius : 0,
+      playerCollision,
+      projectileCollision,
       fixed: true,
       projectileCenterY: baseY + localY,
       projectileRadius,
@@ -102,10 +107,10 @@ function addPartState(game, layout, baseY, config, build) {
   };
 
   config.playerColliders.forEach(([x, z, radius]) => {
-    addCollider(x, .85, z, .01, radius);
+    addCollider(x, .85, z, 0, radius, { playerCollision: true, projectileCollision: false });
   });
   config.projectileColliders.forEach(([x, y, z, radius]) => {
-    addCollider(x, y, z, radius, .18);
+    addCollider(x, y, z, radius, 0, { playerCollision: false, projectileCollision: true });
   });
 
   game.scene.add(group);
@@ -130,7 +135,7 @@ function buildWall(game, layout, baseY) {
     fragmentSpanZ: thickness,
     playerColliders: Array.from({ length: playerColliderCount }, (_, index) => {
       const x = -length / 2 + length * index / (playerColliderCount - 1);
-      return [x, 0, .66];
+      return [x, 0, .88];
     }),
     projectileColliders: Array.from({ length: projectileColliderCount }, (_, index) => {
       const x = -length / 2 + length * index / (projectileColliderCount - 1);
