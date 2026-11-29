@@ -79,7 +79,7 @@ function particleBehaviors(THREE, preset) {
     behaviors.push(
       new OrbitOverLife(
         new IntervalValue(preset.orbit[0], preset.orbit[1]),
-        new THREE.Vector3(0, 1, 0)
+        new THREE.Vector3(...preset.orbitAxis)
       )
     );
   }
@@ -149,6 +149,13 @@ export class SpellVFX {
     });
 
     system.emitter.position.copy(position);
+    if (preset.mode === 'orbit') {
+      // Quarks applies OrbitOverLife before the emitter transform. Keep the
+      // orbit in local space and rotate the DonutEmitter's XY plane onto the
+      // ground, so gravity particles orbit vertically around the spell target.
+      system.worldSpace = false;
+      system.emitter.rotation.x = Math.PI / 2;
+    }
     system.addEventListener('destroy', () => this.systems.delete(system));
     this.scene.add(system.emitter);
     this.renderer.addSystem(system);

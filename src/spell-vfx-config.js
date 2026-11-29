@@ -5,7 +5,8 @@ const freezePreset = preset => Object.freeze({
   size: Object.freeze([...preset.size]),
   colors: Object.freeze([...preset.colors]),
   ...(preset.force ? { force: Object.freeze([...preset.force]) } : {}),
-  ...(preset.orbit ? { orbit: Object.freeze([...preset.orbit]) } : {})
+  ...(preset.orbit ? { orbit: Object.freeze([...preset.orbit]) } : {}),
+  ...(preset.orbitAxis ? { orbitAxis: Object.freeze([...preset.orbitAxis]) } : {})
 });
 
 export const SPELL_VFX_PRESETS = Object.freeze({
@@ -46,7 +47,8 @@ export const SPELL_VFX_PRESETS = Object.freeze({
     speed: [.12, .72],
     size: [.075, .19],
     colors: ['#f5eaff', '#bd8aff', '#6550dc'],
-    orbit: [1.35, 3.65]
+    orbit: [1.35, 3.65],
+    orbitAxis: [0, 0, 1]
   }),
   Chaos: freezePreset({
     mode: 'burst',

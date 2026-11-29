@@ -883,7 +883,7 @@ class FrogWizardGame {
     const object=new THREE.Mesh(geometry,material);
     object.frustumCulled=false;
     this.scene.add(object);
-    this.effects.push({kind:'line',object,age:0,duration});
+    this.effects.push({kind:'line',object,age:0,duration,baseOpacity:opacity});
     return object;
   }
   radial(spell,target,radius,damage,color,impulse,freeze){
@@ -1189,7 +1189,7 @@ class FrogWizardGame {
       if(e.kind==='gravity'){e.object.scale.setScalar(.8+t*4.2);e.object.rotation.y+=dt*2.7;e.object.material.opacity=.95-t*.5;
         this.props.forEach(p=>{if(p.destroyed||p.frozen>0)return;const d=new THREE.Vector2(e.center.x-p.group.position.x,e.center.y-p.group.position.z),r=Math.max(.45,d.length());if(r<5.4&&r>.001)p.velocity.addScaledVector(d.normalize(),dt*4.8/r);});
       }
-      if(e.kind==='line')e.object.material.opacity=1-t;
+      if(e.kind==='line')e.object.material.opacity=(e.baseOpacity ?? 1)*(1-t);
       if(t>=1){this.scene.remove(e.object);this.disposeEffectObject(e.object);this.effects.splice(i,1);}
     }
     for(let i=this.debris.length-1;i>=0;i--){

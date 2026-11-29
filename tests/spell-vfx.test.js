@@ -25,6 +25,7 @@ test('burst spells have bounded particle counts and Gravity uses a finite orbit 
       assert.ok(preset.rate > 0 && preset.rate <= 80);
       assert.ok(preset.duration > 0 && preset.duration <= 1.5);
       assert.ok(preset.orbit[1] > preset.orbit[0]);
+      assert.deepEqual(preset.orbitAxis, [0, 0, 1]);
     } else {
       assert.equal(preset.mode, 'burst');
       assert.ok(preset.count >= 40 && preset.count <= 100);
