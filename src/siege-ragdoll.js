@@ -1,12 +1,21 @@
 export const SIEGE_RAGDOLL_PHYSICS = Object.freeze({
   gravity: 19.5,
-  bounce: 0.24,
-  minimumBounceSpeed: 2.6,
-  maximumBounces: 2,
-  settlingDuration: 0.42
+  airSpinDrag: 0.24,
+  groundFriction: 4.2,
+  groundSpinDrag: 3.4,
+  bounce: 0.14,
+  minimumBounceSpeed: 3.1,
+  maximumBounces: 1,
+  settleSpinThreshold: 1.8,
+  settleDelay: 0.38,
+  maximumGroundTumble: 1.15,
+  settleDuration: 0.78,
+  bodyRestDuration: 3.4,
+  fadeDuration: 0.95
 });
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+const DEFAULT_HALF_EXTENTS = Object.freeze({ x: 0.34, y: 0.92, z: 0.28 });
 
 function stableHash(value) {
   const text = String(value ?? 'soldier');
@@ -18,7 +27,75 @@ function stableHash(value) {
   return hash >>> 0;
 }
 
-/** Build a deterministic blast impulse for an individual soldier body. */
+function getHalfExtents(unit) {
+  const supplied = unit.visual?.userData?.siegeHalfExtents;
+  if (supplied && [supplied.x, supplied.y, supplied.z].every(value => Number.isFinite(value) && value > 0)) {
+    return { x: supplied.x, y: supplied.y, z: supplied.z };
+  }
+  return { ...DEFAULT_HALF_EXTENTS };
+}
+
+/** Lowest point of the rotated soldier bounds relative to its centre pivot. */
+export function soldierSupportHeight(rotation = {}, halfExtents = DEFAULT_HALF_EXTENTS) {
+  const x = Number.isFinite(rotation.x) ? rotation.x : 0;
+  const y = Number.isFinite(rotation.y) ? rotation.y : 0;
+  const z = Number.isFinite(rotation.z) ? rotation.z : 0;
+  const a = Math.cos(x), b = Math.sin(x);
+  const c = Math.cos(y), d = Math.sin(y);
+  const e = Math.cos(z), f = Math.sin(z);
+  // Y row of Three.js' XYZ Euler rotation matrix.
+  const axisX = a * f + b * e * d;
+  const axisY = a * e - b * f * d;
+  const axisZ = -b * c;
+  return Math.abs(axisX) * halfExtents.x +
+    Math.abs(axisY) * halfExtents.y +
+    Math.abs(axisZ) * halfExtents.z;
+}
+
+function angleDelta(from, to) {
+  return Math.atan2(Math.sin(to - from), Math.cos(to - from));
+}
+
+function integrateRotation(body, spin, dt) {
+  body.rotation.x += spin.x * dt;
+  body.rotation.y += spin.y * dt;
+  body.rotation.z += spin.z * dt;
+}
+
+function bodyFor(unit) {
+  return unit.visual || unit.group;
+}
+
+function setBodyGroundClearance(unit, ragdoll, terrainHeightAt) {
+  const groundY = terrainHeightAt(unit.group.position.x, unit.group.position.z);
+  unit.group.position.y = groundY;
+  const body = bodyFor(unit);
+  if (unit.visual?.position) {
+    const support = soldierSupportHeight(body.rotation, ragdoll.halfExtents);
+    unit.visual.position.y = support + ragdoll.height;
+  } else {
+    // Fallback troops are built around a feet-level root, not a centre pivot.
+    unit.group.position.y = groundY + ragdoll.height;
+  }
+}
+
+function transitionToSettling(unit, ragdoll) {
+  const rotation = bodyFor(unit).rotation;
+  ragdoll.phase = 'settling';
+  ragdoll.settleAge = 0;
+  ragdoll.restPose = {
+    x: ragdoll.restTilt,
+    y: rotation.y + ragdoll.restYaw,
+    z: ragdoll.fallSide * (Math.PI * 0.5 + ragdoll.restRoll)
+  };
+  ragdoll.velocity.x *= 0.18;
+  ragdoll.velocity.z *= 0.18;
+  ragdoll.angularVelocity.x = 0;
+  ragdoll.angularVelocity.y = 0;
+  ragdoll.angularVelocity.z = 0;
+}
+
+/** Build a deterministic, inert mannequin impulse from one Fireball blast. */
 export function createSiegeRagdoll(unit, impact, blastRadius, directTarget = null) {
   const position = unit?.group?.position || unit?.position;
   if (!position || !impact || ![position.x, position.y, position.z, impact.x, impact.y, impact.z, blastRadius].every(Number.isFinite) || blastRadius <= 0) {
@@ -39,96 +116,137 @@ export function createSiegeRagdoll(unit, impact, blastRadius, directTarget = nul
   const nz = distance > 1e-4 ? dz / distance : Math.sin(fallbackAngle);
   const falloff = clamp(1 - distance / (blastRadius + 0.24), 0, 1);
   const directBonus = unit === directTarget ? 1 : 0;
-  const sideways = random(1) * (1.1 + falloff * 1.1);
-  const horizontalSpeed = 4.8 + falloff * 4.7 + directBonus * 2.1;
+  const sideways = random(1) * (0.65 + falloff * 0.8);
+  const horizontalSpeed = 3.6 + falloff * 3.0 + directBonus * 1.15;
+  const body = bodyFor(unit);
+  const halfExtents = getHalfExtents(unit);
+  const support = unit.visual ? soldierSupportHeight(body.rotation, halfExtents) : 0;
+  const initialClearance = unit.visual?.position && Number.isFinite(unit.visual.position.y)
+    ? Math.max(0, unit.visual.position.y - support)
+    : 0.015;
 
   return {
     velocity: {
       x: nx * horizontalSpeed - nz * sideways,
-      y: 5.8 + falloff * 4.1 + directBonus * 2.4,
+      y: 4.7 + falloff * 2.2 + directBonus * 0.8,
       z: nz * horizontalSpeed + nx * sideways
     },
     angularVelocity: {
-      x: random(2) * (5.5 + falloff * 4.5),
-      y: random(3) * (4.5 + falloff * 3.5),
-      z: random(4) * (6 + falloff * 5)
+      x: Math.sign(random(2) || 1) * (1.7 + Math.abs(random(2)) * (1.5 + falloff * 0.7)),
+      y: random(3) * (0.75 + falloff * 1.1),
+      z: Math.sign(random(4) || 1) * (1.8 + Math.abs(random(4)) * (1.7 + falloff * 0.8))
     },
-    height: 0.06,
-    baseHeight: unit.visual?.userData?.siegePivotHeight ?? 0,
-    visualPivotCaptured: Boolean(unit.visual?.position),
+    halfExtents,
+    height: initialClearance,
+    phase: 'airborne',
     age: 0,
     bounces: 0,
-    landed: false,
-    settlingAge: 0,
-    settled: false,
-    fallSide: random(5) < 0 ? -1 : 1
+    groundTime: 0,
+    settleAge: 0,
+    fadeAge: 0,
+    opacity: 1,
+    removed: false,
+    fallSide: random(5) < 0 ? -1 : 1,
+    restTilt: random(6) * 0.18,
+    restYaw: random(7) * 0.18,
+    restRoll: random(8) * 0.12,
+    restPose: null
   };
 }
 
-/** Advance a launched body while leaving the unit's ground shadow on the terrain. */
+/** Advance the inert body through flight, impact, settling and delayed fade-out. */
 export function stepSiegeRagdoll(unit, ragdoll, dt, terrainHeightAt) {
-  if (!unit?.group?.position || !ragdoll || typeof terrainHeightAt !== 'function' || !Number.isFinite(dt) || dt <= 0 || ragdoll.settled) {
+  if (!unit?.group?.position || !ragdoll || typeof terrainHeightAt !== 'function' || !Number.isFinite(dt) || dt <= 0 || ragdoll.removed) {
     return false;
   }
 
   const position = unit.group.position;
-  const body = unit.visual || unit.group;
-  const hasSeparateVisual = Boolean(unit.visual?.position);
-  if (hasSeparateVisual && !ragdoll.visualPivotCaptured) {
-    ragdoll.baseHeight = unit.visual.userData?.siegePivotHeight ?? unit.visual.position.y ?? 0;
-    ragdoll.visualPivotCaptured = true;
-  }
+  const body = bodyFor(unit);
   const velocity = ragdoll.velocity;
   const spin = ragdoll.angularVelocity;
-
   ragdoll.age += dt;
-  position.x += velocity.x * dt;
-  position.z += velocity.z * dt;
-  position.y = terrainHeightAt(position.x, position.z);
 
-  if (ragdoll.landed) {
-    ragdoll.settlingAge += dt;
-    velocity.x *= Math.exp(-dt * 5.5);
-    velocity.z *= Math.exp(-dt * 5.5);
-    const settle = 1 - Math.exp(-dt * 8);
-    body.rotation.x += (0 - body.rotation.x) * settle;
-    body.rotation.z += (ragdoll.fallSide * Math.PI * 0.5 - body.rotation.z) * settle;
-    if (hasSeparateVisual) body.position.y += (ragdoll.baseHeight + 0.12 - body.position.y) * settle;
-    if (ragdoll.settlingAge >= SIEGE_RAGDOLL_PHYSICS.settlingDuration) {
-      ragdoll.settled = true;
+  if (ragdoll.phase === 'airborne') {
+    position.x += velocity.x * dt;
+    position.z += velocity.z * dt;
+    integrateRotation(body, spin, dt);
+    const airDrag = Math.exp(-SIEGE_RAGDOLL_PHYSICS.airSpinDrag * dt);
+    spin.x *= airDrag;
+    spin.y *= airDrag;
+    spin.z *= airDrag;
+    velocity.y -= SIEGE_RAGDOLL_PHYSICS.gravity * dt;
+    ragdoll.height += velocity.y * dt;
+
+    if (ragdoll.height <= 0 && velocity.y < 0) {
+      const impactSpeed = -velocity.y;
+      ragdoll.height = 0;
+      if (impactSpeed > SIEGE_RAGDOLL_PHYSICS.minimumBounceSpeed &&
+          ragdoll.bounces < SIEGE_RAGDOLL_PHYSICS.maximumBounces) {
+        velocity.y = impactSpeed * SIEGE_RAGDOLL_PHYSICS.bounce;
+        velocity.x *= 0.58;
+        velocity.z *= 0.58;
+        spin.x *= 0.58;
+        spin.y *= 0.58;
+        spin.z *= 0.58;
+        ragdoll.bounces++;
+      } else {
+        velocity.y = 0;
+        ragdoll.phase = 'grounded';
+        ragdoll.groundTime = 0;
+        velocity.x *= 0.7;
+        velocity.z *= 0.7;
+        spin.x *= 0.62;
+        spin.y *= 0.62;
+        spin.z *= 0.62;
+      }
     }
-    return true;
+  } else if (ragdoll.phase === 'grounded') {
+    position.x += velocity.x * dt;
+    position.z += velocity.z * dt;
+    integrateRotation(body, spin, dt);
+    const friction = Math.exp(-SIEGE_RAGDOLL_PHYSICS.groundFriction * dt);
+    const spinDrag = Math.exp(-SIEGE_RAGDOLL_PHYSICS.groundSpinDrag * dt);
+    velocity.x *= friction;
+    velocity.z *= friction;
+    spin.x *= spinDrag;
+    spin.y *= spinDrag;
+    spin.z *= spinDrag;
+    ragdoll.groundTime += dt;
+    const spinSpeed = Math.hypot(spin.x, spin.y, spin.z);
+    if (ragdoll.groundTime >= SIEGE_RAGDOLL_PHYSICS.settleDelay &&
+        (spinSpeed <= SIEGE_RAGDOLL_PHYSICS.settleSpinThreshold ||
+         ragdoll.groundTime >= SIEGE_RAGDOLL_PHYSICS.maximumGroundTumble)) {
+      transitionToSettling(unit, ragdoll);
+    }
+  } else if (ragdoll.phase === 'settling') {
+    ragdoll.settleAge += dt;
+    const alpha = 1 - Math.exp(-dt * 5.2);
+    body.rotation.x += angleDelta(body.rotation.x, ragdoll.restPose.x) * alpha;
+    body.rotation.y += angleDelta(body.rotation.y, ragdoll.restPose.y) * alpha;
+    body.rotation.z += angleDelta(body.rotation.z, ragdoll.restPose.z) * alpha;
+    if (ragdoll.settleAge >= SIEGE_RAGDOLL_PHYSICS.settleDuration) {
+      body.rotation.x = ragdoll.restPose.x;
+      body.rotation.y = ragdoll.restPose.y;
+      body.rotation.z = ragdoll.restPose.z;
+      ragdoll.phase = 'resting';
+      ragdoll.groundTime = 0;
+    }
+  } else if (ragdoll.phase === 'resting') {
+    ragdoll.groundTime += dt;
+    if (ragdoll.groundTime >= SIEGE_RAGDOLL_PHYSICS.bodyRestDuration) {
+      ragdoll.phase = 'fading';
+      ragdoll.fadeAge = 0;
+    }
+  } else if (ragdoll.phase === 'fading') {
+    ragdoll.fadeAge += dt;
+    ragdoll.opacity = 1 - clamp(ragdoll.fadeAge / SIEGE_RAGDOLL_PHYSICS.fadeDuration, 0, 1);
+    if (ragdoll.fadeAge >= SIEGE_RAGDOLL_PHYSICS.fadeDuration) {
+      ragdoll.opacity = 0;
+      ragdoll.phase = 'removed';
+      ragdoll.removed = true;
+    }
   }
 
-  velocity.y -= SIEGE_RAGDOLL_PHYSICS.gravity * dt;
-  ragdoll.height = Math.max(0.06, ragdoll.height + velocity.y * dt);
-  if (hasSeparateVisual) body.position.y = ragdoll.baseHeight + ragdoll.height;
-  else position.y += ragdoll.height;
-
-  body.rotation.x += spin.x * dt;
-  body.rotation.y += spin.y * dt;
-  body.rotation.z += spin.z * dt;
-
-  if (ragdoll.height <= 0.06 && velocity.y < 0) {
-    const impactSpeed = -velocity.y;
-    ragdoll.height = 0.06;
-    if (impactSpeed > SIEGE_RAGDOLL_PHYSICS.minimumBounceSpeed && ragdoll.bounces < SIEGE_RAGDOLL_PHYSICS.maximumBounces) {
-      velocity.y = impactSpeed * SIEGE_RAGDOLL_PHYSICS.bounce;
-      velocity.x *= 0.68;
-      velocity.z *= 0.68;
-      spin.x *= 0.72;
-      spin.y *= 0.72;
-      spin.z *= 0.72;
-      ragdoll.bounces++;
-    } else {
-      velocity.y = 0;
-      velocity.x *= 0.22;
-      velocity.z *= 0.22;
-      ragdoll.landed = true;
-      if (hasSeparateVisual) body.position.y = ragdoll.baseHeight + 0.12;
-      else position.y = terrainHeightAt(position.x, position.z) + 0.12;
-    }
-  }
-
-  return true;
+  if (ragdoll.phase !== 'removed') setBodyGroundClearance(unit, ragdoll, terrainHeightAt);
+  return { phase: ragdoll.phase, opacity: ragdoll.opacity, remove: ragdoll.removed };
 }
