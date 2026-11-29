@@ -13,7 +13,7 @@ Frog Wizard runs natively in the browser on **Three.js 0.187.0** with **Vite 8.4
 - Desktop first-person movement with WASD or arrow keys relative to camera facing; hold Shift to run. Hold the right mouse button and drag to look around.
 - Touch movement on the left side; draw the Fireball circle with one finger on the right side.
 - Fireball is the only active spell. Hold the left mouse button, draw a complete closed circle around the intended target on screen, then release to cast at the fitted glyph centre. A live target marker and ballistic arc preview show where the spell will travel. The pointer stroke is rendered at display speed while only the 3D scene slows down. A short click, straight line or incomplete circle is rejected.
-- Fireball launches from the staff toward the 3D world point beneath the centre of the drawn glyph. Gravity compensation keeps the projectile on that target; it stops at the first collision or at the target point.
+- Fireball launches from the staff toward the nearest visible surface under the glyph-centre camera ray. Gravity compensation keeps the projectile on that target; swept collisions stop it at the first prop, tree, rock, landmark or ground impact.
 - World time slows to 15% during glyph drawing and eases back over 250 ms after release or cancellation.
 - Fireball has layered procedural flames, embers, a moving particle trail and an impact burst. VFX textures are generated locally at runtime; no paid assets or remote effect services are required.
 - Destructible crates, barrels, vases and stone props with knockback, fire damage and debris.
