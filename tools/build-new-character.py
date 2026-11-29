@@ -454,37 +454,42 @@ def attach_book_to_hand(book_meshes, primary_book, hand_meshes, armature, hand_s
     if local_size[long_axis_index] <= 1e-5:
         raise RuntimeError("The Book mesh has no measurable long axis.")
 
-    # A closed book has four long edges. Find the edge nearest the evaluated
-    # palm so the fingers can wrap around its spine/edge instead of hovering
-    # beside a broad face or attaching the book to the forearm.
+    # Grip the BACK long edge, not the cover-facing edge. Once the book is
+    # turned upright with its cover facing -Y, this puts the palm behind the
+    # cover and lets the fingers curl around the visible spine/edge.
     cross_axes = [index for index in range(3) if index != long_axis_index]
+    thickness_axis_index = min(cross_axes, key=lambda index: local_size[index])
+    width_axes = [index for index in cross_axes if index != thickness_axis_index]
+    if len(width_axes) != 1:
+        raise RuntimeError("Could not resolve the Book's width and thickness axes.")
+    width_axis_index = width_axes[0]
+    back_thickness_value = local_min[thickness_axis_index]
     candidates = []
-    for first_side, first_value in (("min", local_min[cross_axes[0]]), ("max", local_max[cross_axes[0]])):
-        for second_side, second_value in (("min", local_min[cross_axes[1]]), ("max", local_max[cross_axes[1]])):
-            local_start = local_min.copy()
-            local_end = local_min.copy()
-            local_start[long_axis_index] = local_min[long_axis_index]
-            local_end[long_axis_index] = local_max[long_axis_index]
-            local_start[cross_axes[0]] = first_value
-            local_end[cross_axes[0]] = first_value
-            local_start[cross_axes[1]] = second_value
-            local_end[cross_axes[1]] = second_value
+    for width_side, width_value in (("min", local_min[width_axis_index]), ("max", local_max[width_axis_index])):
+        local_start = local_min.copy()
+        local_end = local_min.copy()
+        local_start[long_axis_index] = local_min[long_axis_index]
+        local_end[long_axis_index] = local_max[long_axis_index]
+        local_start[thickness_axis_index] = back_thickness_value
+        local_end[thickness_axis_index] = back_thickness_value
+        local_start[width_axis_index] = width_value
+        local_end[width_axis_index] = width_value
 
-            world_start = primary_book.matrix_world @ local_start
-            world_end = primary_book.matrix_world @ local_end
-            edge_vector = world_end - world_start
-            edge_length_sq = edge_vector.length_squared
-            if edge_length_sq <= 1e-10:
-                continue
-            edge_t = max(0.0, min(1.0, (palm_center - world_start).dot(edge_vector) / edge_length_sq))
-            closest_world = world_start + edge_vector * edge_t
-            candidates.append({
-                "distance": (palm_center - closest_world).length,
-                "local_point": local_start.lerp(local_end, edge_t),
-                "world_point": closest_world,
-                "edge": f"{first_side}_{second_side}",
-                "axis_world": edge_vector.normalized(),
-            })
+        world_start = primary_book.matrix_world @ local_start
+        world_end = primary_book.matrix_world @ local_end
+        edge_vector = world_end - world_start
+        edge_length_sq = edge_vector.length_squared
+        if edge_length_sq <= 1e-10:
+            continue
+        edge_t = max(0.0, min(1.0, (palm_center - world_start).dot(edge_vector) / edge_length_sq))
+        closest_world = world_start + edge_vector * edge_t
+        candidates.append({
+            "distance": (palm_center - closest_world).length,
+            "local_point": local_start.lerp(local_end, edge_t),
+            "world_point": closest_world,
+            "edge": f"back_{width_side}",
+            "axis_world": edge_vector.normalized(),
+        })
 
     if not candidates:
         raise RuntimeError("Could not resolve a usable long edge on the Book mesh.")
