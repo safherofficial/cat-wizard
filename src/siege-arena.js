@@ -307,13 +307,13 @@ function buildArcherTower(game, x, z, side) {
   );
 }
 
-function buildBallista(game) {
+function buildBallista(game, x = 0, z = -91.5) {
   return addDefenseAsset(
     game,
     'field-ballista',
     'Field ballista',
     9,
-    0, -91.5, 2.4, 3.2, 3.0,
+    x, z, 2.4, 3.2, 3.0,
     (group, mats) => {
       const bed = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.38, 1.5), mats.wood);
       bed.position.y = 0.92;
@@ -342,13 +342,13 @@ function buildBallista(game) {
   );
 }
 
-function buildReinforcedGate(game) {
+function buildReinforcedGate(game, x = 0, z = -98) {
   return addDefenseAsset(
     game,
     'reinforced-barricade',
     'Reinforced barricade',
     6,
-    0, -98, 2.7, 2.8, 7.0,
+    x, z, 2.7, 2.8, 7.0,
     (group, mats) => {
       for (let index = 0; index < 7; index++) {
         const log = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.2, 10.5, 7), mats.wood);
@@ -462,7 +462,7 @@ export function buildSiegeArena(game) {
   ]) addRock(game.scene, x, z, scale);
 
   addBanner(game.scene, -34, -49, '#2879e8', 'ALLIED STANDARD');
-  addBanner(game.scene, -43, -78, '#e44642', 'DEFENDER STANDARD');
+  addBanner(game.scene, -42, -89, '#e44642', 'DEFENDER STANDARD');
 
   const attackers = [];
   const defenders = [];
@@ -477,20 +477,28 @@ export function buildSiegeArena(game) {
   attackers.push(...formation(game, 'attacker', 'archer', 20, 5, -20, -66, 1.55, 1.42, 120));
   attackers.push(...formation(game, 'attacker', 'archer', 20, 5, 20, -66, 1.55, 1.42, 140));
 
-  defenders.push(...formation(game, 'defender', 'infantry', 40, 10, -33, -77, 1.5, 1.35, 0));
-  defenders.push(...formation(game, 'defender', 'infantry', 40, 10, -11, -77, 1.5, 1.35, 40));
-  defenders.push(...formation(game, 'defender', 'infantry', 40, 10, 11, -77, 1.5, 1.35, 80));
-  defenders.push(...formation(game, 'defender', 'infantry', 40, 10, 33, -77, 1.5, 1.35, 120));
-  defenders.push(...formation(game, 'defender', 'spearman', 40, 10, -23, -87, 1.5, 1.38, 160));
-  defenders.push(...formation(game, 'defender', 'spearman', 40, 10, 23, -87, 1.5, 1.38, 200));
-  defenders.push(...formation(game, 'defender', 'archer', 40, 10, -23, -96, 1.55, 1.42, 240));
-  defenders.push(...formation(game, 'defender', 'archer', 40, 10, 23, -96, 1.55, 1.42, 280));
+  // Four dense red battalions of 250 create a continuous wall of 1,000
+  // defenders: broad enough to dominate the valley, deep enough to feel endless.
+  const redBattalions = [
+    { role: 'infantry', x: -24 },
+    { role: 'spearman', x: -8 },
+    { role: 'archer', x: 8 },
+    { role: 'infantry', x: 24 }
+  ];
+  let defenderStartIndex = 0;
+  for (const battalion of redBattalions) {
+    defenders.push(...formation(
+      game, 'defender', battalion.role, 250, 10,
+      battalion.x, -89, 1.3, 1.15, defenderStartIndex
+    ));
+    defenderStartIndex += 250;
+  }
 
   const defenseAssets = [
-    buildArcherTower(game, -49, -77.5, 'left'),
-    buildArcherTower(game, 49, -77.5, 'right'),
-    buildBallista(game),
-    buildReinforcedGate(game)
+    buildArcherTower(game, -42, -73, 'left'),
+    buildArcherTower(game, 42, -73, 'right'),
+    buildBallista(game, -42, -106),
+    buildReinforcedGate(game, 42, -106)
   ];
 
   game.siege = {
