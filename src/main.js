@@ -64,7 +64,7 @@ class FrogWizardGame {
     this.aimRaycaster = new THREE.Raycaster();
     // Orbit defaults reproduce the existing follow-camera framing.
     this.cameraYaw = 0;
-    this.cameraPitch = .04;
+    this.cameraPitch = .94;
     this.cameraDistance = Math.hypot(6.05,10.25);
     this.cameraPointer = null;
     this.cameraLastPointer = null;
