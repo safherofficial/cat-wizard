@@ -150,4 +150,27 @@ test('Idle has a clearly relaxed shoulder/upper-arm pose on both sides', () => {
     forearmName + ' must bend the staff arm in Idle (got ' +
       elbowDeviation.toFixed(1) + ' degrees)'
   );
+
+  const fingerNames = ['001', '003', '005', '007'];
+  let curledFingerCount = 0;
+  for (const suffix of fingerNames) {
+    const fingerName = 'hand.' + staffSide + '.' + suffix;
+    const fingerIndex = nodes.findIndex(node => node.name === fingerName);
+    assert.ok(fingerIndex >= 0, fingerName + ' joint must exist');
+    const fingerChannel = idle.channels.find(item =>
+      item.target.node === fingerIndex && item.target.path === 'rotation'
+    );
+    assert.ok(fingerChannel, fingerName + ' must have an animated grip rotation');
+    const fingerRotations = readFloatAccessor(glb, idle.samplers[fingerChannel.sampler].output);
+    const fingerRest = nodes[fingerIndex].rotation || [0, 0, 0, 1];
+    const fingerDeviation = Math.max(...fingerRotations.map(rotation =>
+      quaternionAngleDegrees(rotation, fingerRest)
+    ));
+    if (fingerDeviation > 10) curledFingerCount += 1;
+  }
+  assert.ok(
+    curledFingerCount >= 4,
+    'at least four fingers must curl toward the Staff in Idle (curled: ' +
+      curledFingerCount + ')'
+  );
 });
