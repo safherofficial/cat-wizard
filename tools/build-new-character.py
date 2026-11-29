@@ -863,7 +863,7 @@ def normalize_opaque_rgb_glb_materials(path, material_names):
         payload = source[start:end]
         chunks.append((chunk_type, payload))
         if chunk_type == 0x4E4F534A:
-            document = json.loads(payload.decode("utf-8").rstrip(" \\t\\r\\n\\0"))
+            document = json.loads(payload.decode("utf-8").rstrip(" \t\r\n\0"))
         elif chunk_type == 0x004E4942:
             binary = payload
         offset = end
@@ -902,7 +902,7 @@ def normalize_opaque_rgb_glb_materials(path, material_names):
         image_start = view.get("byteOffset", 0)
         image_end = image_start + view["byteLength"]
         png = binary[image_start:image_end]
-        if len(png) < 26 or png[:8] != b"\\x89PNG\\r\\n\\x1a\\n":
+        if len(png) < 26 or png[:8] != b"\x89PNG\r\n\x1a\n":
             raise RuntimeError(f"Material {material.get('name')} has an invalid PNG texture.")
         # PNG IHDR byte 25 is the colour type; 2 means RGB with no alpha channel.
         if png[25] != 2:
@@ -935,7 +935,6 @@ def normalize_opaque_rgb_glb_materials(path, material_names):
         output.extend(payload)
     Path(path).write_bytes(output)
     return updated
-
 
 def main():
     args = arguments()
