@@ -15,7 +15,7 @@ import {
   RotationOverLife,
   RenderMode
 } from 'three.quarks';
-import { SPELL_VFX_PRESETS, FIREBALL_TRAIL_PRESET } from './spell-vfx-config.js';
+import { SPELL_VFX_PRESETS, FIREBALL_TRAIL_PRESET, FIREBALL_SMOKE_TRAIL_PRESET } from './spell-vfx-config.js';
 
 function createParticleTexture(THREE) {
   const canvas = document.createElement('canvas');
@@ -32,6 +32,39 @@ function createParticleTexture(THREE) {
   gradient.addColorStop(1, 'rgba(255,255,255,0)');
   context.fillStyle = gradient;
   context.fillRect(0, 0, 128, 128);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.minFilter = THREE.LinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.generateMipmaps = false;
+  return texture;
+}
+
+function createSmokeTexture(THREE) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 128;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Unable to create the procedural smoke texture.');
+
+  // Overlapping soft lobes break the circular sprite silhouette without
+  // requiring a second shader or any per-frame texture work.
+  const lobes = [
+    [62, 64, 61, 0.46],
+    [40, 48, 36, 0.22],
+    [83, 47, 34, 0.20],
+    [79, 82, 39, 0.18],
+    [43, 82, 31, 0.15]
+  ];
+  for (const [x, y, radius, strength] of lobes) {
+    const gradient = context.createRadialGradient(x, y, 0, x, y, radius);
+    gradient.addColorStop(0, `rgba(255,255,255,${strength})`);
+    gradient.addColorStop(0.38, `rgba(255,255,255,${strength * 0.62})`);
+    gradient.addColorStop(0.76, `rgba(255,255,255,${strength * 0.16})`);
+    gradient.addColorStop(1, 'rgba(255,255,255,0)');
+    context.fillStyle = gradient;
+    context.fillRect(0, 0, 128, 128);
+  }
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -86,11 +119,22 @@ export class SpellVFX {
     this.scene.add(this.renderer);
     this.systems = new Set();
     this.texture = createParticleTexture(THREE);
+    this.smokeTexture = createSmokeTexture(THREE);
     this.material = new THREE.MeshBasicMaterial({
       map: this.texture,
       color: '#ffffff',
       transparent: true,
       blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+      side: THREE.DoubleSide
+    });
+    this.smokeMaterial = new THREE.MeshBasicMaterial({
+      map: this.smokeTexture,
+      color: '#ffffff',
+      transparent: true,
+      blending: THREE.NormalBlending,
+      opacity: 0.32,
       depthWrite: false,
       toneMapped: false,
       side: THREE.DoubleSide
@@ -125,7 +169,7 @@ export class SpellVFX {
           }]
         : [],
       worldSpace: true,
-      material: this.material,
+      material: preset.blending === 'normal' ? this.smokeMaterial : this.material,
       renderMode: RenderMode.BillBoard,
       renderOrder: 14,
       behaviors: particleBehaviors(THREE, preset)
@@ -149,20 +193,29 @@ export class SpellVFX {
   }
 
   createFireTrail(position) {
-    const system = this.createParticleSystem({
+    const flameTrail = this.createParticleSystem({
       position,
       preset: FIREBALL_TRAIL_PRESET,
       trail: true
     });
+    const smokeTrail = this.createParticleSystem({
+      position,
+      preset: FIREBALL_SMOKE_TRAIL_PRESET,
+      trail: true
+    });
+    const trails = [flameTrail, smokeTrail];
 
     return {
       setPosition: next => {
-        if (system.emitter.parent && next?.isVector3) {
-          system.emitter.position.copy(next);
+        if (!next?.isVector3) return;
+        for (const system of trails) {
+          if (system.emitter.parent) system.emitter.position.copy(next);
         }
       },
       finish: () => {
-        if (system.emitter.parent) system.endEmit();
+        for (const system of trails) {
+          if (system.emitter.parent) system.endEmit();
+        }
       }
     };
   }
@@ -184,6 +237,8 @@ export class SpellVFX {
       }
     });
     this.material.dispose();
+    this.smokeMaterial.dispose();
     this.texture.dispose();
+    this.smokeTexture.dispose();
   }
 }

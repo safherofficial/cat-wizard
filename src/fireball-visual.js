@@ -131,7 +131,7 @@ function createVolumetricFlame(THREE) {
   });
   const volume = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), material);
   volume.name = 'FireballRaymarchedFlame';
-  volume.scale.set(0.74, 0.74, 1.55);
+  volume.scale.set(0.96, 0.96, 1.95);
   volume.position.z = -0.035;
   volume.renderOrder = 10;
   volume.frustumCulled = false;
@@ -310,7 +310,7 @@ export function createFireballVisual(THREE, glowTexture) {
     toneMapped: false
   }));
   outerGlow.name = 'FireballOuterGlow';
-  outerGlow.scale.set(2.55, 2.55, 1);
+  outerGlow.scale.set(4.1, 4.1, 1);
   fireball.add(outerGlow);
 
   const innerGlow = new THREE.Sprite(new THREE.SpriteMaterial({
@@ -323,7 +323,7 @@ export function createFireballVisual(THREE, glowTexture) {
     toneMapped: false
   }));
   innerGlow.name = 'FireballInnerGlow';
-  innerGlow.scale.set(1.05, 1.05, 1);
+  innerGlow.scale.set(1.65, 1.65, 1);
   fireball.add(innerGlow);
 
   const flameGeometry = buildFlameGeometry(THREE);
@@ -384,7 +384,7 @@ export function createFireballVisual(THREE, glowTexture) {
   fireball.add(sparks);
 
   const shell = new THREE.Mesh(
-    new THREE.IcosahedronGeometry(0.205, 2),
+    new THREE.IcosahedronGeometry(0.235, 2),
     new THREE.MeshBasicMaterial({
       color: '#a82b0b',
       transparent: true,
@@ -398,20 +398,20 @@ export function createFireballVisual(THREE, glowTexture) {
   fireball.add(shell);
 
   const core = new THREE.Mesh(
-    new THREE.SphereGeometry(0.16, 20, 16),
+    new THREE.SphereGeometry(0.19, 20, 16),
     new THREE.MeshBasicMaterial({ color: '#ff9c27', toneMapped: false })
   );
   core.name = 'MoltenCore';
   fireball.add(core);
 
   const hotCore = new THREE.Mesh(
-    new THREE.SphereGeometry(0.078, 16, 12),
+    new THREE.SphereGeometry(0.095, 16, 12),
     new THREE.MeshBasicMaterial({ color: '#fff3b1', toneMapped: false })
   );
   hotCore.name = 'WhiteHotCenter';
   fireball.add(hotCore);
 
-  const light = new THREE.PointLight('#ff6722', 8.2, 6.2, 2);
+  const light = new THREE.PointLight('#ff6722', 10.5, 9.5, 2);
   light.position.set(0, 0, 0);
   fireball.add(light);
 
@@ -444,7 +444,7 @@ export function updateFireballVisual(THREE, fireball, elapsed, camera = null) {
   const { dummy } = visual;
   const volumeUniforms = visual.flameVolume.material.uniforms;
   volumeUniforms.uTime.value = elapsed;
-  volumeUniforms.uIntensity.value = 0.94 + Math.sin(elapsed * 17.0) * 0.06;
+  volumeUniforms.uIntensity.value = 1.08 + Math.sin(elapsed * 17.0) * 0.12;
   if (camera?.isCamera) {
     visual.flameVolume.updateWorldMatrix(true, false);
     camera.getWorldPosition(visual.cameraWorld);
@@ -504,7 +504,7 @@ export function updateFireballVisual(THREE, fireball, elapsed, camera = null) {
   visual.hotCore.scale.setScalar(1 + Math.sin(elapsed * 25 + 1.2) * 0.09);
   visual.outerGlow.material.opacity = 0.78 + (Math.sin(elapsed * 16) + 1) * 0.08;
   visual.innerGlow.material.opacity = 0.62 + (Math.sin(elapsed * 22 + 0.8) + 1) * 0.09;
-  visual.light.intensity = 7.2 + (Math.sin(elapsed * 19) + 1) * 0.8;
+  visual.light.intensity = 9.2 + (Math.sin(elapsed * 19) + 1) * 1.0;
 }
 
 export const FIREBALL_VISUAL_SPEC = Object.freeze({
