@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinnedModel } from 'three/addons/utils/SkeletonUtils.js';
-import { buildLighting as buildArtLighting, buildArena as buildArtArena, buildFrogWizardFallback, animateWorld } from './world-art.js';
+import { buildLighting as buildArtLighting, buildArena as buildArtArena, animateWorld } from './world-art.js';
 import { recognizeGesture, SPELLS } from './gesture.js';
 import { gestureTerminationForEvent } from './gesture-session.js';
 import { createFireballVisual, updateFireballVisual } from './fireball-visual.js';
@@ -12,7 +12,7 @@ import { WorldStreamer, WORLD_RADIUS_METERS } from './world-stream.js';
 import './style.css';
 
 const W = 26, D = 15, clamp = (v,a,b) => Math.max(a,Math.min(b,v));
-const FROG_WIZARD_MODEL_URL = 'https://d2ol7oe51mr4n9.cloudfront.net/user_3KgyI3TC522YMA8UXOhj8mLE6dq/37363773-56ae-4734-9a97-d8639492c452.glb?v=frog-wizard-20261128';
+const MAIN_CHARACTER_MODEL_URL = `${import.meta.env.BASE_URL}assets/new-character.glb`;
 const rand = (a,b) => a + Math.random() * (b-a);
 const dist = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
 
@@ -220,12 +220,13 @@ class FrogWizardGame {
 
   buildPlayer() {
     this.player = new THREE.Group();
-    this.player.name = 'FrogWizardPlayer';
+    this.player.name = 'MainCharacterPlayer';
     this.player.position.set(0, 0, 5.2);
     this.scene.add(this.player);
     this.addShadow(this.player, .9, .42, .25);
     this.playerCollisionRadius = .62;
-    this.characterRoot = buildFrogWizardFallback();
+    this.characterRoot = new THREE.Group();
+    this.characterRoot.name = 'NewWizardLoadingPlaceholder';
     this.player.add(this.characterRoot);
 
     this.frogMixer = null;
@@ -239,10 +240,10 @@ class FrogWizardGame {
     this.modelLoadInFlight = false;
     this.loadingCompletionPending = false;
 
-    this.loadFrogWizardModel();
+    this.loadMainCharacterModel();
   }
 
-  loadFrogWizardModel() {
+  loadMainCharacterModel() {
     // The loading overlay remains visible until the real rigged GLB has been
     // parsed, attached, animated and rendered at least once.
     if (this.modelLoadInFlight || this.frogModel) return;
@@ -255,8 +256,8 @@ class FrogWizardGame {
     const loadingCaption = document.getElementById('loading-caption');
     const retryButton = document.getElementById('loading-retry');
     loadingScreen?.classList.remove('loaded', 'error');
-    if (loadingTitle) loadingTitle.textContent = 'Summoning Frog Wizard';
-    if (loadingCaption) loadingCaption.textContent = 'Downloading character model and textures';
+    if (loadingTitle) loadingTitle.textContent = 'Summoning the new wizard';
+    if (loadingCaption) loadingCaption.textContent = 'Downloading new character and textures';
     if (retryButton) retryButton.hidden = true;
     this.setLoadingProgress(null);
 
@@ -265,30 +266,30 @@ class FrogWizardGame {
       this.loadingCompletionPending = false;
       this.modelLoadState = 'failed';
       loadingScreen?.classList.add('error');
-      console.error('Frog Wizard GLB could not be loaded or prepared.', error);
-      if (loadingTitle) loadingTitle.textContent = 'The Frog Wizard has not arrived';
+      console.error('The new wizard GLB could not be loaded or prepared.', error);
+      if (loadingTitle) loadingTitle.textContent = 'The wizard has not arrived';
       if (loadingCaption) loadingCaption.textContent = 'Character download failed · check your connection and retry';
       if (retryButton) retryButton.hidden = false;
-      this.status('Frog Wizard model unavailable · retry the character download');
+      this.status('Wizard model unavailable · retry the character download');
     };
 
     const loader = new GLTFLoader();
-    loader.load(FROG_WIZARD_MODEL_URL, gltf => {
+    loader.load(MAIN_CHARACTER_MODEL_URL, gltf => {
       let model = null;
       try {
         const source = gltf.scene || gltf.scenes?.[0];
-        if (!source) throw new Error('The Frog Wizard GLB has no usable scene.');
+        if (!source) throw new Error('The wizard GLB has no usable scene.');
 
         // SkeletonUtils.clone keeps the SkinnedMesh bound to its cloned bone hierarchy.
         model = cloneSkinnedModel(source);
-        model.name = 'FrogWizard_LOD1_Runtime';
+        model.name = 'Wizard_LOD1_Runtime';
 
         const skinnedMeshes = [];
         model.traverse(node => {
           if (node.isSkinnedMesh && node.skeleton?.bones?.length) skinnedMeshes.push(node);
         });
         if (!skinnedMeshes.length) {
-          throw new Error('The character loaded without a valid skinned mesh or skeleton.');
+          throw new Error('The wizard loaded without a valid skinned mesh or skeleton.');
         }
 
         const clips = gltf.animations || [];
@@ -296,13 +297,13 @@ class FrogWizardGame {
         const requiredClips = ['idle', 'walk', 'run', 'cast', 'hit'];
         const missingClips = requiredClips.filter(name => !clipNames.has(name));
         if (missingClips.length) {
-          throw new Error('The character is missing required animations: ' + missingClips.join(', '));
+          throw new Error('The wizard is missing required animations: ' + missingClips.join(', '));
         }
 
         const originalBounds = new THREE.Box3().setFromObject(model);
         const originalSize = originalBounds.getSize(new THREE.Vector3());
         if (!Number.isFinite(originalSize.y) || originalSize.y <= 0) {
-          throw new Error('The Frog Wizard model has invalid dimensions.');
+          throw new Error('The wizard model has invalid dimensions.');
         }
 
         const targetHeight = 2.3;
@@ -319,14 +320,14 @@ class FrogWizardGame {
         });
 
         const root = new THREE.Group();
-        root.name = 'FrogWizardCharacterRoot';
+        root.name = 'NewWizardCharacterRoot';
         root.add(model);
         const mixer = new THREE.AnimationMixer(model);
         const actions = Object.create(null);
         for (const clip of clips) actions[clip.name] = mixer.clipAction(clip);
 
         const idle = clips.find(clip => /^idle$/i.test(clip.name));
-        if (!idle) throw new Error('The Frog Wizard Idle animation is missing.');
+        if (!idle) throw new Error('The wizard Idle animation is missing.');
         const idleAction = actions[idle.name];
         idleAction.reset();
         idleAction.enabled = true;
@@ -360,10 +361,10 @@ class FrogWizardGame {
         this.modelLoadInFlight = false;
         this.modelLoadState = 'rendering';
         this.loadingCompletionPending = true;
-        if (loadingTitle) loadingTitle.textContent = 'Frog Wizard summoned';
-        if (loadingCaption) loadingCaption.textContent = 'Character, textures and animations ready';
+        if (loadingTitle) loadingTitle.textContent = 'Wizard summoned';
+        if (loadingCaption) loadingCaption.textContent = 'New character, textures and animations ready';
         this.setLoadingProgress(100);
-        this.status('Frog Wizard ready · animations loaded');
+        this.status('New wizard ready · animations loaded');
         this.updateHud();
       } catch (error) {
         if (model && model !== this.frogModel) disposeObjectTree(model);
@@ -373,7 +374,7 @@ class FrogWizardGame {
       if (progress?.total > 0) {
         const percent = Math.min(99, Math.round(progress.loaded / progress.total * 100));
         this.setLoadingProgress(percent);
-        if (loadingCaption) loadingCaption.textContent = 'Downloading Frog Wizard · ' + percent + '%';
+        if (loadingCaption) loadingCaption.textContent = 'Downloading wizard · ' + percent + '%';
       } else if (loadingCaption) {
         loadingCaption.textContent = 'Downloading character model and textures';
       }
@@ -1087,7 +1088,7 @@ function boot(){
         z: game.player.position.z,
         animation: game.frogCurrentName,
         character: game.characterRoot?.name || null,
-        model: game.frogModel?.name || 'FrogWizardFallback'
+        model: game.frogModel?.name || 'NewWizardLoadingPlaceholder'
       },
       camera: { yaw: game.cameraYaw, pitch: game.cameraPitch, orbiting: game.cameraPointer !== null },
       props: { destroyed: game.propsDestroyed, total: game.props.length },
@@ -1105,7 +1106,7 @@ function boot(){
   }
   window.addEventListener('beforeunload',()=>game.dispose(),{once:true});
   document.getElementById('fullscreen-button').addEventListener('click',()=>{const el=document.getElementById('game-shell');if(!document.fullscreenElement)el.requestFullscreen?.();else document.exitFullscreen?.();});
-  document.getElementById('loading-retry').addEventListener('click',()=>game.loadFrogWizardModel());
+  document.getElementById('loading-retry').addEventListener('click',()=>game.loadMainCharacterModel());
 }
 boot();
 

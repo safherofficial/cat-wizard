@@ -9,7 +9,7 @@ Frog Wizard is a top-down fantasy adventure prototype starring the rigged frog w
 Frog Wizard now runs natively in the browser on **Three.js 0.187.0** with **Vite 8.4.0**. Unity is no longer used for the game runtime or browser build.
 
 - A hand-painted meadow arena with a winding dirt path, river, swaying 3D grass, wildflowers, trees, cottage, windmill, standing stones, fireflies and a floating spell core.
-- Frog Wizard is the main character, loaded from an optimized 8.79 MB rigged GLB with a 21-joint skeleton and five animation clips: Idle, Walk, Run, Cast and Hit. WebP textures retain their original 2048×2048 resolution and base-color alpha, reducing the exported asset by 57.9% compared with the 20.85 MB Blender GLB. The runtime normalizes model height and ground pivot, enables mesh shadows, and uses a distinct green Frog Wizard fallback while the external asset loads or if the network is unavailable; a cat is never instantiated.
+- The main character is the supplied green-robed wizard, loaded from the local 2.9 MB `public/assets/new-character.glb`. The GLB contains seven meshes, one 55-joint skin, an embedded 2048×2048 base-color texture and five clips: Idle, Walk, Run, Cast and Hit. The runtime normalizes the model to 2.3 metres, grounds its pivot and enables mesh shadows. The model is served locally with the game, so it no longer depends on the previous external character host.
 - Desktop movement with WASD or arrow keys relative to camera facing; hold Shift to run. Hold the right mouse button and drag to orbit the follow camera.
 - Touch movement on the left side and independent spell drawing on the right side.
 - Five normalized one-stroke gesture templates with forward/reverse recognition and rejection of short or straight strokes.
@@ -19,13 +19,13 @@ Frog Wizard now runs natively in the browser on **Three.js 0.187.0** with **Vite
 - No combat enemies: the meadow is a free-play destruction playground with 12 breakable props.
 - Responsive browser HUD and fullscreen mode.
 
-## Blender character source
+## Main character source and runtime asset
 
-A Blender 2.93-compatible character builder is included in `blender/CatWizard_Blender293_CharacterBuilder.zip`. The Frog Wizard character was rigged in Blender 2.93.5 and exported as a 20.85 MB PNG-textured GLB master for Blender editing and interchange. A separate 8.79 MB runtime GLB uses the glTF `EXT_texture_webp` extension to compress the two 2048×2048 textures without changing geometry, skin weights or animation clips; use the PNG master in Blender 2.93.5, because its glTF importer does not support this WebP extension. The browser runtime (Three.js 0.187.0) loads the WebP-optimized variant.
+The current protagonist is the green-robed wizard supplied in `new-character/6-Final.zip`. The FBX includes a 55-bone armature but no source animation clips. The conversion script `tools/build-new-character.py` rebinds the supplied `Mesh_Base_Color.PNG` texture and creates five restrained procedural skeletal clips (Idle, Walk, Run, Cast and Hit) before exporting a self-contained glTF 2.0 binary at `public/assets/new-character.glb`.
 
-## Frog Wizard model attribution
+The runtime GLB is approximately 2.9 MB, contains seven meshes, one 55-joint skin and one embedded PNG texture. The character is normalized to 2.3 metres and loaded locally through Three.js `GLTFLoader`; it no longer depends on the previous external character host.
 
-The original 3D model is “Frog wizard with mushrooms” (title by Patch), created by Scenario. Source: https://huggingface.co/datasets/scenario-labs/3d-collection/blob/55b4c002b4c1529fc48da3dff98516c3069bfa3f/assets/scenario_asset_dyHjpX6aCe8q1eNZFekAwzj6/output.glb. Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0): https://creativecommons.org/licenses/by/4.0/. Modifications for this game include rigging and the Idle, Walk, Run, Cast and Hit animation clips.
+**Asset rights:** the uploaded source package did not include a license or attribution file. The repository does not make any claim that the model is public domain or otherwise cleared for redistribution. Confirm the source asset's usage rights before distributing the game publicly.
 
 ## Run locally
 

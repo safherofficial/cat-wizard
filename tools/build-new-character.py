@@ -1,0 +1,547 @@
+import argparse
+import json
+import math
+import os
+import struct
+import sys
+from pathlib import Path
+
+import bpy
+from mathutils import Quaternion, Vector
+
+
+def arguments():
+    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--fbx", required=True)
+    parser.add_argument("--texture", required=True)
+    parser.add_argument("--output", required=True)
+    parser.add_argument("--report", required=True)
+    parser.add_argument("--preview-dir", required=True)
+    return parser.parse_args(argv)
+
+
+def reset_scene():
+    bpy.ops.object.select_all(action="SELECT")
+    bpy.ops.object.delete(use_global=False)
+    for datablocks in (bpy.data.actions, bpy.data.materials, bpy.data.images, bpy.data.meshes, bpy.data.armatures):
+        for datablock in list(datablocks):
+            if datablock.users == 0:
+                datablocks.remove(datablock)
+
+
+def world_mesh_bounds(objects):
+    points = []
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    for obj in objects:
+        if obj.type != "MESH":
+            continue
+        evaluated = obj.evaluated_get(depsgraph)
+        for corner in evaluated.bound_box:
+            points.append(evaluated.matrix_world @ Vector(corner))
+    if not points:
+        raise RuntimeError("FBX contains no mesh geometry.")
+    minimum = Vector((
+        min(point.x for point in points),
+        min(point.y for point in points),
+        min(point.z for point in points),
+    ))
+    maximum = Vector((
+        max(point.x for point in points),
+        max(point.y for point in points),
+        max(point.z for point in points),
+    ))
+    return minimum, maximum
+
+
+def bind_character_texture(texture_path):
+    image = bpy.data.images.load(texture_path, check_existing=True)
+    image.name = "NewWizard_BaseColor"
+    image.colorspace_settings.name = "sRGB"
+    image.pack()
+
+    assigned = []
+    for material in bpy.data.materials:
+        if "bakepainting" not in material.name.lower():
+            continue
+        if material.name.lower().endswith(".001"):
+            continue
+        material.use_nodes = True
+        nodes = material.node_tree.nodes
+        principled = nodes.get("Principled BSDF")
+        if principled is None:
+            principled = nodes.new("ShaderNodeBsdfPrincipled")
+            output = nodes.get("Material Output") or nodes.new("ShaderNodeOutputMaterial")
+            material.node_tree.links.new(principled.outputs["BSDF"], output.inputs["Surface"])
+        texture_node = next(
+            (node for node in nodes if node.type == "TEX_IMAGE" and node.image is not None),
+            None
+        )
+        if texture_node is None:
+            texture_node = nodes.new("ShaderNodeTexImage")
+        texture_node.image = image
+        texture_node.interpolation = "Linear"
+        texture_node.extension = "REPEAT"
+        material.node_tree.links.new(texture_node.outputs["Color"], principled.inputs["Base Color"])
+        if "Alpha" in principled.inputs and image.channels == 4:
+            material.node_tree.links.new(texture_node.outputs["Alpha"], principled.inputs["Alpha"])
+            if hasattr(material, "blend_method"):
+                material.blend_method = "CLIP"
+        principled.inputs["Roughness"].default_value = 0.82
+        assigned.append(material.name)
+
+    if not assigned:
+        raise RuntimeError("Could not locate the FBX BakePainting material to receive the supplied base-color texture.")
+    return image, assigned
+
+
+def parent_to_root(objects):
+    roots = [obj for obj in objects if obj.parent is None]
+    root = bpy.data.objects.new("NewWizardCharacterRoot", None)
+    bpy.context.scene.collection.objects.link(root)
+    root.empty_display_type = "PLAIN_AXES"
+    root.empty_display_size = 0.2
+
+    for obj in roots:
+        original_world = obj.matrix_world.copy()
+        obj.parent = root
+        obj.matrix_parent_inverse = root.matrix_world.inverted()
+        obj.matrix_world = original_world
+
+    bpy.context.view_layer.update()
+    minimum, maximum = world_mesh_bounds(objects)
+    height = maximum.z - minimum.z
+    if not math.isfinite(height) or height <= 0.05:
+        raise RuntimeError(f"Invalid source character height: {height}")
+
+    scale = 2.3 / height
+    root.scale = (scale, scale, scale)
+    root.location.z = -minimum.z * scale
+    bpy.context.view_layer.update()
+    return root, height, scale
+
+
+def rotate_pose_bone_about_character_axis(armature, bone_name, world_axis, angle):
+    pose_bone = armature.pose.bones.get(bone_name)
+    rest_bone = armature.data.bones.get(bone_name)
+    if pose_bone is None or rest_bone is None:
+        return False
+
+    armature_rotation = armature.matrix_world.to_3x3()
+    axis_in_armature = (armature_rotation.inverted() @ Vector(world_axis)).normalized()
+    delta_in_armature = Quaternion(axis_in_armature, angle)
+    rest_rotation = rest_bone.matrix_local.to_quaternion()
+    local_delta = rest_rotation.inverted() @ delta_in_armature @ rest_rotation
+
+    pose_bone.rotation_mode = "QUATERNION"
+    pose_bone.rotation_quaternion = local_delta @ pose_bone.rotation_quaternion
+    return True
+
+
+def set_arm_relax_pose(armature, amount_degrees, swing_degrees=0.0, left_swing=0.0):
+    amount = math.radians(amount_degrees)
+    swing = math.radians(swing_degrees)
+    left_swing = math.radians(left_swing)
+
+    for side, swing_value in (("L", left_swing), ("R", -left_swing)):
+        shoulder = f"shoulder.{side}"
+        upper_arm = f"upper_arm.{side}"
+        bone = armature.data.bones.get(shoulder)
+        if bone:
+            side_sign = 1.0 if bone.head_local.x > 0 else -1.0
+            rotate_pose_bone_about_character_axis(
+                armature, shoulder, (0, 1, 0), side_sign * (amount * 0.45 + swing_value)
+            )
+        bone = armature.data.bones.get(upper_arm)
+        if bone:
+            side_sign = 1.0 if bone.head_local.x > 0 else -1.0
+            rotate_pose_bone_about_character_axis(
+                armature, upper_arm, (0, 1, 0), side_sign * (amount * 0.9 + swing_value)
+            )
+
+
+def set_bone_sway(armature, bone_name, axis, angle):
+    if abs(angle) < 1e-8:
+        return
+    rotate_pose_bone_about_character_axis(armature, bone_name, axis, angle)
+
+
+def reset_pose(armature):
+    for pose_bone in armature.pose.bones:
+        pose_bone.location = (0, 0, 0)
+        pose_bone.scale = (1, 1, 1)
+        pose_bone.rotation_mode = "QUATERNION"
+        pose_bone.rotation_quaternion = (1, 0, 0, 0)
+
+
+def key_pose(armature, root, frame, root_location, pose_values):
+    scene = bpy.context.scene
+    scene.frame_set(frame)
+    reset_pose(armature)
+    root.location = root_location
+
+    set_arm_relax_pose(
+        armature,
+        pose_values.get("arm_relax", 28.0),
+        pose_values.get("arm_swing", 0.0),
+        pose_values.get("left_swing", 0.0)
+    )
+    set_bone_sway(armature, "spine.002", (1, 0, 0), math.radians(pose_values.get("spine_lean", 0.0)))
+    set_bone_sway(armature, "spine.003", (0, 1, 0), math.radians(pose_values.get("spine_twist", 0.0)))
+    set_bone_sway(armature, "spine.004", (1, 0, 0), math.radians(pose_values.get("head_tilt", 0.0)))
+
+    animated_bones = (
+        "shoulder.L", "shoulder.R",
+        "upper_arm.L", "upper_arm.R",
+        "forearm.L", "forearm.R",
+        "spine.002", "spine.003", "spine.004",
+    )
+    for bone_name in animated_bones:
+        pose_bone = armature.pose.bones.get(bone_name)
+        if pose_bone is not None:
+            pose_bone.keyframe_insert(
+                data_path="rotation_quaternion",
+                frame=frame,
+                group=pose_bone.name
+            )
+
+
+def add_action_track(obj, action, name, end_frame):
+    animation_data = obj.animation_data_create()
+    track = animation_data.nla_tracks.new()
+    track.name = name
+    strip = track.strips.new(name, 1, action)
+    strip.name = name
+    strip.action_frame_start = 1
+    strip.action_frame_end = end_frame
+    strip.frame_start = 1
+    strip.blend_type = "REPLACE"
+    strip.extrapolation = "NOTHING"
+    animation_data.action = None
+    return track
+
+
+def build_animation(armature, root, name, fps, frames):
+    frame_end = frames[-1][0]
+    scene = bpy.context.scene
+    scene.render.fps = fps
+    scene.frame_start = 1
+    scene.frame_end = frame_end
+    for obj in (armature, root):
+        if obj.animation_data:
+            for existing_track in obj.animation_data.nla_tracks:
+                existing_track.mute = True
+
+    arm_action = bpy.data.actions.new(name=f"{name}_Rig")
+    root_action = bpy.data.actions.new(name=f"{name}_Root")
+    armature.animation_data_create()
+    root.animation_data_create()
+    armature.animation_data.action = arm_action
+    root.animation_data.action = root_action
+
+    base_root = root.location.copy()
+    for frame, bob, values in frames:
+        key_pose(
+            armature,
+            root,
+            frame,
+            (base_root.x, base_root.y, base_root.z + bob),
+            values
+        )
+        root.keyframe_insert(data_path="location", frame=frame, group="CharacterRoot")
+
+    armature_track = add_action_track(armature, arm_action, name, frame_end)
+    root_track = add_action_track(root, root_action, name, frame_end)
+    # Keep actions isolated while authoring subsequent clips. The exporter
+    # will combine matching track names from the root and skeleton per clip.
+    armature_track.mute = True
+    root_track.mute = True
+    scene.frame_set(1)
+    return frame_end
+
+
+def build_animation_library(armature, root):
+    fps = 30
+    clips = {
+        "Idle": [
+            (1, 0.000, {"arm_relax": 30, "spine_lean": 0.0, "spine_twist": -0.5, "head_tilt": 0.0}),
+            (16, 0.012, {"arm_relax": 31, "spine_lean": 0.5, "spine_twist": 0.6, "head_tilt": -0.4}),
+            (31, 0.000, {"arm_relax": 30, "spine_lean": 0.0, "spine_twist": -0.5, "head_tilt": 0.0}),
+        ],
+        "Walk": [
+            (1, 0.000, {"arm_relax": 28, "arm_swing": -7, "spine_lean": 1.5, "spine_twist": -1.5}),
+            (7, 0.045, {"arm_relax": 28, "arm_swing": 7, "spine_lean": 1.5, "spine_twist": 1.5}),
+            (13, 0.000, {"arm_relax": 28, "arm_swing": -7, "spine_lean": 1.5, "spine_twist": -1.5}),
+            (19, 0.045, {"arm_relax": 28, "arm_swing": 7, "spine_lean": 1.5, "spine_twist": 1.5}),
+            (25, 0.000, {"arm_relax": 28, "arm_swing": -7, "spine_lean": 1.5, "spine_twist": -1.5}),
+        ],
+        "Run": [
+            (1, 0.000, {"arm_relax": 31, "arm_swing": -15, "spine_lean": 4.0, "spine_twist": -2.0}),
+            (5, 0.075, {"arm_relax": 31, "arm_swing": 15, "spine_lean": 4.0, "spine_twist": 2.0}),
+            (9, 0.000, {"arm_relax": 31, "arm_swing": -15, "spine_lean": 4.0, "spine_twist": -2.0}),
+            (13, 0.075, {"arm_relax": 31, "arm_swing": 15, "spine_lean": 4.0, "spine_twist": 2.0}),
+            (17, 0.000, {"arm_relax": 31, "arm_swing": -15, "spine_lean": 4.0, "spine_twist": -2.0}),
+        ],
+        "Cast": [
+            (1, 0.000, {"arm_relax": 30, "spine_lean": 0.0, "spine_twist": 0.0}),
+            (7, 0.020, {"arm_relax": 20, "left_swing": 8, "spine_lean": -2.0, "spine_twist": -3.0}),
+            (15, 0.035, {"arm_relax": 8, "left_swing": 16, "spine_lean": -3.5, "spine_twist": 2.0, "head_tilt": -2.0}),
+            (23, 0.000, {"arm_relax": 18, "left_swing": 6, "spine_lean": -1.0, "spine_twist": 0.0}),
+            (30, 0.000, {"arm_relax": 30, "spine_lean": 0.0, "spine_twist": 0.0}),
+        ],
+        "Hit": [
+            (1, 0.000, {"arm_relax": 30, "spine_lean": 0.0, "spine_twist": 0.0}),
+            (5, -0.035, {"arm_relax": 10, "arm_swing": -11, "spine_lean": 9.0, "spine_twist": -4.0, "head_tilt": 5.0}),
+            (11, 0.000, {"arm_relax": 20, "arm_swing": 8, "spine_lean": -5.0, "spine_twist": 3.0, "head_tilt": -2.0}),
+            (18, 0.000, {"arm_relax": 30, "spine_lean": 0.0, "spine_twist": 0.0}),
+        ],
+    }
+
+    for obj in (armature, root):
+        if obj.animation_data:
+            obj.animation_data_clear()
+
+    end_frames = {}
+    for name, frames in clips.items():
+        end_frames[name] = build_animation(armature, root, name, fps, frames)
+
+    reset_pose(armature)
+    root.location.z = 0
+    bpy.context.scene.frame_set(1)
+    for obj in (armature, root):
+        for track in obj.animation_data.nla_tracks:
+            track.mute = False
+    return end_frames
+
+
+def configure_preview(preview_dir, root):
+    scene = bpy.context.scene
+    scene.render.engine = "CYCLES"
+    scene.cycles.device = "CPU"
+    scene.cycles.samples = 8
+    scene.render.resolution_x = 900
+    scene.render.resolution_y = 900
+    scene.render.resolution_percentage = 100
+    scene.render.image_settings.file_format = "PNG"
+    scene.render.film_transparent = False
+    scene.render.image_settings.color_mode = "RGBA"
+    scene.view_settings.view_transform = "AgX"
+    scene.world.color = (0.32, 0.36, 0.34)
+
+    world = scene.world or bpy.data.worlds.new("CharacterPreviewWorld")
+    scene.world = world
+    world.use_nodes = True
+    world.node_tree.nodes["Background"].inputs["Color"].default_value = (0.38, 0.43, 0.42, 1)
+    world.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.55
+
+    floor_mesh = bpy.data.meshes.new("PreviewFloorMesh")
+    floor_mesh.from_pydata(
+        [(-4, -4, 0), (4, -4, 0), (4, 4, 0), (-4, 4, 0)],
+        [],
+        [(0, 1, 2, 3)]
+    )
+    floor = bpy.data.objects.new("PreviewFloor", floor_mesh)
+    scene.collection.objects.link(floor)
+    floor_mat = bpy.data.materials.new("PreviewFloorMaterial")
+    floor_mat.diffuse_color = (0.24, 0.29, 0.27, 1)
+    floor_mat.use_nodes = True
+    floor_mat.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.24, 0.29, 0.27, 1)
+    floor.data.materials.append(floor_mat)
+
+    def area_light(name, location, energy, size, color):
+        light_data = bpy.data.lights.new(name, "AREA")
+        light_data.energy = energy
+        light_data.shape = "DISK"
+        light_data.size = size
+        light_data.color = color
+        light = bpy.data.objects.new(name, light_data)
+        scene.collection.objects.link(light)
+        light.location = location
+        direction = Vector((0, 0, 1.15)) - light.location
+        light.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
+        return light
+
+    area_light("PreviewKey", (3.4, -4.4, 5.8), 520, 4.5, (1.0, 0.82, 0.64))
+    area_light("PreviewFill", (-4.2, -2.4, 3.3), 280, 4.0, (0.62, 0.78, 1.0))
+    area_light("PreviewRim", (2.0, 3.5, 4.2), 380, 3.0, (0.72, 1.0, 0.82))
+
+    camera_data = bpy.data.cameras.new("CharacterPreviewCamera")
+    camera = bpy.data.objects.new("CharacterPreviewCamera", camera_data)
+    scene.collection.objects.link(camera)
+    camera_data.type = "ORTHO"
+    camera_data.ortho_scale = 3.25
+    scene.camera = camera
+
+    target = Vector((0, 0, 1.12))
+    distance = 6.0
+    views = {
+        "front": Vector((0, -distance, 1.5)),
+        "threequarter": Vector((distance * 0.62, -distance * 0.78, 1.5)),
+        "side": Vector((distance, 0, 1.5)),
+        "back": Vector((0, distance, 1.5)),
+    }
+    os.makedirs(preview_dir, exist_ok=True)
+    for name, offset in views.items():
+        camera.location = target + offset
+        camera.rotation_euler = (target - camera.location).to_track_quat("-Z", "Y").to_euler()
+        scene.render.filepath = os.path.join(preview_dir, f"new-character-{name}.png")
+        scene.frame_set(1)
+        bpy.context.view_layer.update()
+        bpy.ops.render.render(write_still=True)
+
+
+def glb_json(path):
+    data = Path(path).read_bytes()
+    if data[:4] != b"glTF":
+        raise RuntimeError("Exported file is not a GLB container.")
+    version, total_length = struct.unpack_from("<II", data, 4)
+    if version != 2 or total_length != len(data):
+        raise RuntimeError("Invalid GLB header.")
+    chunk_length, chunk_type = struct.unpack_from("<II", data, 12)
+    if chunk_type != 0x4E4F534A:
+        raise RuntimeError("GLB JSON chunk is missing.")
+    return json.loads(data[20:20 + chunk_length].decode("utf-8").rstrip(" \t\r\n\0"))
+
+
+def main():
+    args = arguments()
+    fbx_path = os.path.abspath(args.fbx)
+    texture_path = os.path.abspath(args.texture)
+    output_path = os.path.abspath(args.output)
+    report_path = os.path.abspath(args.report)
+    preview_dir = os.path.abspath(args.preview_dir)
+
+    if not os.path.isfile(fbx_path):
+        raise FileNotFoundError(fbx_path)
+    if not os.path.isfile(texture_path):
+        raise FileNotFoundError(texture_path)
+
+    reset_scene()
+    # Blender 5 uses the native C++/ufbx importer by default. It avoids a
+    # broken legacy Python importer in the packaged Ubuntu Blender 5.0.1 build.
+    if hasattr(bpy.ops.wm, "fbx_import"):
+        bpy.ops.wm.fbx_import(
+            filepath=fbx_path,
+            use_anim=False,
+            use_custom_normals=True,
+            use_custom_props=True,
+            validate_meshes=True,
+        )
+    else:
+        # Compatibility path for Blender versions without the native importer.
+        bpy.ops.import_scene.fbx(filepath=fbx_path, use_anim=False)
+
+    imported_objects = list(bpy.context.scene.objects)
+    meshes = [obj for obj in imported_objects if obj.type == "MESH"]
+    armatures = [obj for obj in imported_objects if obj.type == "ARMATURE"]
+    if len(armatures) != 1:
+        raise RuntimeError(f"Expected exactly one armature, found {len(armatures)}.")
+    armature = armatures[0]
+    if len(armature.data.bones) < 50:
+        raise RuntimeError(f"Expected a usable humanoid skeleton, found {len(armature.data.bones)} bones.")
+
+    image, textured_materials = bind_character_texture(texture_path)
+    root, source_height, scale = parent_to_root(imported_objects)
+    bpy.context.view_layer.update()
+
+    # Start with a relaxed, neutral pose rather than the source's wide T-pose.
+    reset_pose(armature)
+    set_arm_relax_pose(armature, 30)
+    bpy.context.view_layer.update()
+
+    # Generate five named clips from the imported skeleton.
+    animation_end_frames = build_animation_library(armature, root)
+
+    # Export only the character hierarchy; preview cameras and lights are added later.
+    bpy.ops.object.select_all(action="DESELECT")
+    root.select_set(True)
+    for obj in imported_objects:
+        obj.select_set(True)
+    bpy.context.view_layer.objects.active = root
+
+    os.makedirs(os.path.dirname(output_path), exist_ok=True)
+    exporter_properties = bpy.ops.export_scene.gltf.get_rna_type().properties
+    allowed = {prop.identifier for prop in exporter_properties}
+    options = {
+        "filepath": output_path,
+        "export_format": "GLB",
+        "export_animations": True,
+        "export_animation_mode": "NLA_TRACKS",
+        "export_nla_strips": True,
+        "export_force_sampling": True,
+        "export_frame_step": 1,
+        "export_skins": True,
+        "export_texcoords": True,
+        "export_normals": True,
+        "export_materials": "EXPORT",
+        "export_image_format": "AUTO",
+        "export_apply": True,
+        "export_yup": True,
+        "export_cameras": False,
+        "export_lights": False,
+        "export_extras": True,
+        "export_optimize_animation_size": True,
+    }
+    bpy.ops.export_scene.gltf(**{key: value for key, value in options.items() if key in allowed})
+
+    glb = glb_json(output_path)
+    animation_names = sorted(animation.get("name", "") for animation in glb.get("animations", []))
+    required = ["Idle", "Walk", "Run", "Cast", "Hit"]
+    missing = [name for name in required if name not in animation_names]
+    if missing:
+        raise RuntimeError(f"GLB animation export missed required clips: {missing}; got {animation_names}")
+    if not glb.get("skins"):
+        raise RuntimeError("GLB has no skin/skeleton.")
+    if not glb.get("images"):
+        raise RuntimeError("GLB texture was not embedded.")
+
+    # Capture the Idle action in four directions for a visual audit.
+    for obj in (armature, root):
+        for track in obj.animation_data.nla_tracks:
+            track.mute = track.name != "Idle"
+    bpy.context.scene.frame_set(1)
+    bpy.context.view_layer.update()
+    report = {
+        "source": {
+            "fbx": os.path.basename(fbx_path),
+            "source_height": source_height,
+            "target_height_m": 2.3,
+            "uniform_scale": scale,
+            "mesh_count": len(meshes),
+            "armature_count": len(armatures),
+            "bone_count": len(armature.data.bones),
+            "bone_names": sorted(bone.name for bone in armature.data.bones),
+            "textured_materials": textured_materials,
+            "texture": os.path.basename(texture_path),
+        },
+        "export": {
+            "file": os.path.basename(output_path),
+            "bytes": os.path.getsize(output_path),
+            "glb_version": 2,
+            "mesh_count": len(glb.get("meshes", [])),
+            "node_count": len(glb.get("nodes", [])),
+            "skin_count": len(glb.get("skins", [])),
+            "animation_names": animation_names,
+            "animation_sampler_count": sum(len(a.get("samplers", [])) for a in glb.get("animations", [])),
+            "embedded_image_count": len(glb.get("images", [])),
+            "required_animation_names": required,
+            "animation_end_frames": animation_end_frames,
+        },
+        "blender_version": bpy.app.version_string,
+        "notes": [
+            "The supplied FBX contains a rig but no source animation clips.",
+            "Idle, Walk, Run, Cast and Hit were authored as restrained procedural skeletal clips.",
+            "Base-color image from the ZIP was rebound to the FBX BakePainting material and embedded in the GLB.",
+        ],
+    }
+    os.makedirs(os.path.dirname(report_path), exist_ok=True)
+    with open(report_path, "w", encoding="utf-8") as file:
+        json.dump(report, file, indent=2)
+    print(json.dumps(report, indent=2))
+
+    # CPU Cycles preview is independent of headless EGL/OpenGL support.
+    configure_preview(preview_dir, root)
+
+
+if __name__ == "__main__":
+    main()
