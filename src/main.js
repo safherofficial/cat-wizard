@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { SpellVFX } from './spell-vfx.js';
 import { clone as cloneSkinnedModel } from 'three/addons/utils/SkeletonUtils.js';
 import { buildLighting as buildArtLighting, animateWorld } from './world-art.js';
-import { buildSiegeArena, siegeTerrainHeightAt, SIEGE_CAMERA_PITCH, SIEGE_PLAYER_START } from './siege-arena.js';
+import { buildSiegeArena, siegeTerrainHeightAt, SIEGE_CAMERA_PITCH, SIEGE_PLAYER_START, SIEGE_PLAYER_MOVEMENT_RADIUS, SIEGE_OVERLOOK_FLOOR_HEIGHT, constrainWizardToOverlook } from './siege-arena.js';
 import { SIEGE_RULES, applySiegeBlast, countLiving, evaluateSiege, remainingDefenseValue } from './siege-rules.js';
 import { recognizeGesture } from './gesture.js';
 import { FIREBALL_TRAJECTORY, ballisticPositionAt, findNearestSphereHit } from './fireball-trajectory.js';
@@ -132,7 +132,7 @@ class FrogWizardGame {
     this.buildFirstPersonGear();
     this.buildFireballAimPreview();
     this.worldStreamer.update(this.player.position.x,this.player.position.z);
-    this.player.position.y=this.worldStreamer.getHeightAt(this.player.position.x,this.player.position.z)+.09;
+    this.player.position.y=this.worldStreamer.getHeightAt(this.player.position.x,this.player.position.z)+(this.siege ? SIEGE_OVERLOOK_FLOOR_HEIGHT : 0)+.09;
     this.worldHudElapsed=0;
     this.bindInput();
     this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -1447,6 +1447,17 @@ class FrogWizardGame {
       }
     }
 
+    if (this.siege) {
+      const constrained = constrainWizardToOverlook(
+        { x: this.player.position.x, z: this.player.position.z },
+        { x: this.playerMove.x, z: this.playerMove.y }
+      );
+      this.player.position.x = constrained.x;
+      this.player.position.z = constrained.z;
+      this.playerMove.x = constrained.velocityX;
+      this.playerMove.y = constrained.velocityZ;
+    }
+
     const finalRadius=Math.hypot(this.player.position.x,this.player.position.z);
     if(finalRadius>maxRadius){
       const scale=maxRadius/finalRadius;
@@ -1454,7 +1465,7 @@ class FrogWizardGame {
       this.player.position.z*=scale;
     }
     this.worldStreamer.update(this.player.position.x,this.player.position.z);
-    this.player.position.y=this.worldStreamer.getHeightAt(this.player.position.x,this.player.position.z)+.09;
+    this.player.position.y=this.worldStreamer.getHeightAt(this.player.position.x,this.player.position.z)+(this.siege ? SIEGE_OVERLOOK_FLOOR_HEIGHT : 0)+.09;
     if (this.characterRoot && !this.firstPersonMode) {
       const moving = this.playerMove.length() > .24;
       if (moving) this.characterRoot.rotation.y = Math.atan2(this.playerMove.x, this.playerMove.y);
@@ -1715,6 +1726,13 @@ function boot(){
         model: game.frogModel?.name || 'NewWizardLoadingPlaceholder'
       },
       camera: { yaw: game.cameraYaw, pitch: game.cameraPitch, orbiting: game.cameraPointer !== null },
+      overlook: game.siege ? {
+        name: game.siegeOverlook?.name || null,
+        start: { ...SIEGE_PLAYER_START },
+        playerMovementRadius: SIEGE_PLAYER_MOVEMENT_RADIUS,
+        platformHeight: SIEGE_OVERLOOK_FLOOR_HEIGHT,
+        playerDistance: Math.hypot(game.player.position.x - SIEGE_PLAYER_START.x, game.player.position.z - SIEGE_PLAYER_START.z)
+      } : null,
       props: { destroyed: game.propsDestroyed, total: game.props.length },
       siege: game.siege ? {
         phase: game.siege.phase,
