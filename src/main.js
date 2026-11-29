@@ -9,7 +9,8 @@ import { recognizeGesture } from './gesture.js';
 import { FIREBALL_TRAJECTORY, ballisticPositionAt, findNearestSphereHit } from './fireball-trajectory.js';
 import { glyphScreenCenter, normalizedDeviceCoordinates, ballisticLaunchToTarget } from './fireball-aim.js';
 import { createFireballVisual, updateFireballVisual } from './fireball-visual.js';
-import { createFireballImpactVisuals, updateFireballImpactVisual } from './fireball-impact.js';
+import { createFireballImpactVisuals, updateFireballImpactVisual, createFireballLaunchVisuals, updateFireballLaunchVisual } from './fireball-impact.js';
+import { createFireballCinematicState, createFireballCinematicOverlay, beginFireballCinematic, beginFireballImpactCinematic, updateFireballCinematicTarget, interruptFireballCinematic } from './fireball-cinematic.js';
 import { FIREBALL_BURN, advanceFireBurnState, createFireBurnState, findFireSpreadTarget, isFireballCombustible } from './fireball-mechanics.js';
 import { cameraRelativeMovement } from './camera-controls.js';
 import { disableSkinnedMeshFrustumCulling, forceOpaqueCharacterMaterials } from './character-rendering.js';
@@ -61,6 +62,7 @@ class FrogWizardGame {
     this.scene.background = new THREE.Color('#83d1ed');
     this.scene.fog = new THREE.Fog('#b9e2e8',420,980);
     this.camera = new THREE.PerspectiveCamera(SIEGE_CAMERA_FOV,1,.08,840);
+    this.baseCameraFov = this.camera.fov;
     this.camera.rotation.order = 'YXZ';
     this.scene.add(this.camera);
     this.cameraLook = new THREE.Vector3(0,0,-2);
@@ -87,6 +89,8 @@ class FrogWizardGame {
     this.spellVFX = new SpellVFX(THREE, this.scene);
     this.gestureCanvas = document.getElementById('glyph-canvas');
     this.gestureContext = this.gestureCanvas?.getContext('2d') || null;
+    this.fireballCinematic = createFireballCinematicState();
+    this.fireballCinematicOverlay = createFireballCinematicOverlay(canvas.parentElement);
 
     this.clock = new THREE.Timer();
     this.clock.connect(document);
@@ -559,6 +563,10 @@ class FrogWizardGame {
 
     this.canvas.addEventListener('contextmenu', e => e.preventDefault());
     this.canvas.addEventListener('pointerdown', e => {
+      // User camera control takes priority over an automatic Fireball camera move.
+      if (e.pointerType === 'mouse' && e.button === 2 && this.fireballCinematic?.active) {
+        interruptFireballCinematic(this.fireballCinematic);
+      }
       // Right mouse button remains reserved for camera orbit.
       if (e.pointerType === 'mouse' && e.button === 2) {
         this.cameraPointer = e.pointerId;
@@ -643,6 +651,7 @@ class FrogWizardGame {
 
   beginGlyphDrawing(event) {
     if (this.gesturePointer !== null || !event) return false;
+    if (this.fireballCinematic?.active) interruptFireballCinematic(this.fireballCinematic);
     if (this.glyphClearTimer !== null) {
       window.clearTimeout(this.glyphClearTimer);
       this.glyphClearTimer = null;
@@ -1012,6 +1021,19 @@ class FrogWizardGame {
       launch.direction.x, launch.direction.y, launch.direction.z
     );
     const elevation = Math.atan2(direction.y, Math.hypot(direction.x, direction.z));
+    const neutralPitch = Math.atan2(6.05, 10.25);
+    beginFireballCinematic(
+      this.fireballCinematic,
+      origin,
+      direction,
+      launch.flightTime,
+      {
+        yaw: this.cameraYaw,
+        pitch: neutralPitch - this.cameraPitch - .085,
+        fov: this.baseCameraFov,
+        reducedMotion: window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches || false
+      }
+    );
 
     const orb = createFireballVisual(THREE, this.glowTexture);
     // Larger visual envelope keeps the projectile readable across the siege valley.
@@ -1019,6 +1041,10 @@ class FrogWizardGame {
     orb.position.copy(origin);
     orb.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), direction);
     this.scene.add(orb);
+
+    const launchVisuals = createFireballLaunchVisuals(THREE, this.glowTexture, origin, direction);
+    launchVisuals.forEach(effect => this.scene.add(effect.object));
+    this.effects.push(...launchVisuals);
 
     const trail = this.spellVFX.createFireTrail(origin);
     this.effects.push({
@@ -1093,6 +1119,7 @@ class FrogWizardGame {
   }
 
   explodeFireball(point, directTarget = null) {
+    beginFireballImpactCinematic(this.fireballCinematic, point);
     const ring = new THREE.Mesh(
       new THREE.TorusGeometry(0.75, 0.065, 8, 64),
       new THREE.MeshBasicMaterial({
@@ -1558,6 +1585,11 @@ class FrogWizardGame {
           effect.object.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1), tangent.normalize());
         }
         updateFireballVisual(THREE, effect.object, sampleAge, this.camera);
+        updateFireballCinematicTarget(
+          this.fireballCinematic,
+          visualPosition.x, visualPosition.y, visualPosition.z,
+          tangent.x, tangent.y, tangent.z
+        );
         effect.trail?.setPosition(visualPosition);
         if (impactPoint) {
           effect.trail?.finish();
@@ -1572,8 +1604,11 @@ class FrogWizardGame {
       if (effect.kind === 'ring') {
         effect.object.scale.setScalar(0.6 + progress * effect.scale);
         effect.object.material.opacity = 1 - progress;
-      } else if (effect.kind === 'impact-flash' || effect.kind === 'impact-ground-glow') {
+      } else if (effect.kind === 'impact-flash' || effect.kind === 'impact-ground-glow' ||
+          effect.kind === 'impact-plume' || effect.kind === 'impact-light') {
         updateFireballImpactVisual(effect, progress);
+      } else if (effect.kind === 'launch-flash' || effect.kind === 'launch-ring') {
+        updateFireballLaunchVisual(effect, progress);
       }
       if (progress >= 1) {
         this.scene.remove(effect.object);
@@ -1753,6 +1788,7 @@ class FrogWizardGame {
     this.clock.dispose();
     if (this.glyphClearTimer !== null) window.clearTimeout(this.glyphClearTimer);
     this.glowTexture.dispose();
+    this.fireballCinematicOverlay?.remove();
     this.spellVFX.dispose();
     if(this.firstPersonRig){this.camera.remove(this.firstPersonRig);disposeObjectTree(this.firstPersonRig);}
     if(this.aimPreviewLine){
