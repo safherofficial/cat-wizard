@@ -316,7 +316,9 @@ def build_animation_library(armature, root):
 
 def configure_preview(preview_dir, root):
     scene = bpy.context.scene
-    scene.render.engine = "BLENDER_EEVEE"
+    scene.render.engine = "CYCLES"
+    scene.cycles.device = "CPU"
+    scene.cycles.samples = 8
     scene.render.resolution_x = 900
     scene.render.resolution_y = 900
     scene.render.resolution_percentage = 100
@@ -499,8 +501,6 @@ def main():
             track.mute = track.name != "Idle"
     bpy.context.scene.frame_set(1)
     bpy.context.view_layer.update()
-    configure_preview(preview_dir, root)
-
     report = {
         "source": {
             "fbx": os.path.basename(fbx_path),
@@ -538,6 +538,9 @@ def main():
     with open(report_path, "w", encoding="utf-8") as file:
         json.dump(report, file, indent=2)
     print(json.dumps(report, indent=2))
+
+    # CPU Cycles preview is independent of headless EGL/OpenGL support.
+    configure_preview(preview_dir, root)
 
 
 if __name__ == "__main__":
