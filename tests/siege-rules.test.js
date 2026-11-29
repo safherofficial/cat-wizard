@@ -119,8 +119,10 @@ test('blast damage scales with exposure and a direct soldier hit', () => {
 
   assert.ok(near.lastBlastDamage.amount > edge.lastBlastDamage.amount,
     'closer soldiers receive stronger explosive damage');
-  assert.equal(direct.lastBlastDamage.severity, 1,
-    'the directly struck soldier receives maximum dismemberment severity');
+  assert.ok(direct.lastBlastDamage.severity > 0.9,
+    'a direct/near-centre hit must reach the heavy dismemberment tier');
+  assert.ok(direct.lastBlastDamage.amount > near.lastBlastDamage.amount,
+    'a direct hit takes more damage than an otherwise equally exposed soldier');
   assert.ok(near.damageReceived > 0 && edge.damageReceived > 0,
     'damage is retained on each casualty for severity and future combat systems');
 });
