@@ -802,27 +802,57 @@ class FrogWizardGame {
       return Math.hypot(nearestX - playerX, nearestZ - playerZ) <= maxAimDistance;
     });
 
-    // Decorative particles and the camera-mounted staff/book are excluded.
+    // Raycast the detailed floor and breakable props. Trees and rocks use
+    // their existing swept-sphere gameplay colliders to keep preview work light.
     const targets = [
       ...(this.meadowTerrainMeshes || []),
       ...nearbyTerrain,
-      ...this.props.filter(prop => !prop.destroyed).map(prop => prop.group),
-      ...(this.worldStreamer.instances || []),
-      this.rockScatter?.rocks,
-      ...(this.treeTops || []).map(tree => tree.group),
-      ...this.obstacles.map(obstacle => obstacle.group).filter(Boolean)
+      ...this.props.filter(prop => !prop.destroyed).map(prop => prop.group)
     ].filter(object => object?.isObject3D && object.visible !== false);
-
-    const hit = this.aimRaycaster.intersectObjects(targets, true)
+    const meshHit = this.aimRaycaster.intersectObjects(targets, true)
       .find(intersection => intersection.distance > .45 && intersection.distance <= maxAimDistance);
+
+    const rayEnd = ray.origin.clone().addScaledVector(ray.direction, maxAimDistance);
+    const staticColliders = this.obstacles
+      .filter(obstacle => obstacle.fixed && !obstacle.destroyed &&
+        Number.isFinite(obstacle.projectileRadius ?? obstacle.radius))
+      .map(obstacle => ({
+        center: {
+          x: obstacle.x,
+          y: obstacle.projectileCenterY ?? 1.4,
+          z: obstacle.z
+        },
+        radius: obstacle.projectileRadius ?? Math.max(.8, obstacle.radius + .6)
+      }));
+    const streamedColliders = this.worldStreamer
+      .getNearbyProjectileColliders(playerX, playerZ, maxAimDistance)
+      .map(obstacle => ({
+        center: { x: obstacle.x, y: obstacle.centerY, z: obstacle.z },
+        radius: obstacle.radius
+      }));
+    const sphereHit = findNearestSphereHit(
+      ray.origin, rayEnd, [...staticColliders, ...streamedColliders], 0
+    );
+    const sphereDistance = sphereHit ? sphereHit.t * maxAimDistance : Infinity;
+    const useSphereHit = sphereHit && sphereDistance > .45 &&
+      (!meshHit || sphereDistance < meshHit.distance);
     let aimPoint;
     let surfaceNormal;
 
-    if (hit) {
-      aimPoint = hit.point.clone();
-      surfaceNormal = hit.face?.normal
-        ? hit.face.normal.clone().applyMatrix3(
-            new THREE.Matrix3().getNormalMatrix(hit.object.matrixWorld)
+    if (useSphereHit) {
+      aimPoint = new THREE.Vector3(
+        sphereHit.point.x, sphereHit.point.y, sphereHit.point.z
+      );
+      surfaceNormal = new THREE.Vector3(
+        aimPoint.x - sphereHit.collider.center.x,
+        aimPoint.y - sphereHit.collider.center.y,
+        aimPoint.z - sphereHit.collider.center.z
+      ).normalize();
+    } else if (meshHit) {
+      aimPoint = meshHit.point.clone();
+      surfaceNormal = meshHit.face?.normal
+        ? meshHit.face.normal.clone().applyMatrix3(
+            new THREE.Matrix3().getNormalMatrix(meshHit.object.matrixWorld)
           ).normalize()
         : ray.direction.clone().negate();
       if (surfaceNormal.dot(ray.direction) > 0) surfaceNormal.negate();
