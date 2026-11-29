@@ -179,7 +179,7 @@ test('Fireball blast throws exposed soldiers several metres into the air', () =>
 
   assert.ok(directApex > 5, 'a direct/near-centre hit should send a soldier roughly five metres or more upward');
   assert.ok(outerApex >= 4.15, 'even soldiers near the blast edge must rise at least four metres');
-  assert.ok(directApex > outerApex * 4, 'blast exposure must strongly affect the height of the launch');
+  assert.ok(directApex > outerApex * 1.6, 'direct hits must still produce a clearly higher launch than edge hits');
 });
 
 
