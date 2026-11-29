@@ -34,7 +34,7 @@ export function applySiegeBlast(siege, point, radius = SIEGE_RULES.blastRadius, 
     if (unit !== directTarget && distance > radius + 0.24) continue;
 
     unit.alive = false;
-    if (unit.group) unit.group.visible = false;
+    // Keep the body rendered; the game attaches a physical ragdoll impulse.
     killed.push(unit);
   }
   return killed;

@@ -96,7 +96,7 @@ test('troop blast casualties are calculated from each living unit position', () 
   assert.equal(killed.length, 2);
   assert.equal(killed[0].faction, 'attacker');
   assert.equal(killed[1].faction, 'defender');
-  assert.equal(siege.attackers[0].group.visible, false);
+  assert.equal(siege.attackers[0].group.visible, true, 'casualties remain visible for their ragdoll fall');
   assert.equal(siege.defenders[1].alive, true);
 });
 
