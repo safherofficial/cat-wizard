@@ -245,7 +245,7 @@ function addDefenseAsset(game, id, label, value, x, z, height, hp, radius, build
     burnVisuals: [],
     destroyed: false,
     collisionEntries: [],
-    physicsBounds: { minX: -62, maxX: 62, minZ: -108, maxZ: -64 }
+    physicsBounds: { minX: -58, maxX: 58, minZ: -130, maxZ: -78 }
   };
 
   const collider = {
