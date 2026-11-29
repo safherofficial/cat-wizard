@@ -2,6 +2,9 @@ import { Euler, Quaternion } from 'three';
 
 export const SIEGE_RAGDOLL_PHYSICS = Object.freeze({
   gravity: 17.5,
+  launchLiftBase: 4.8,
+  launchLiftByExposure: 7.2,
+  launchLiftDirectBonus: 3.0,
   airSpinDrag: 0.34,
   groundFriction: 2.65,
   groundSpinDrag: 2.25,
@@ -234,7 +237,9 @@ export function createSiegeRagdoll(unit, impact, blastRadius, directTarget = nul
   return {
     velocity: {
       x: nx * horizontalSpeed - nz * sideways,
-      y: 1.05 + falloff * 2.65 + directBonus * 0.85,
+      y: SIEGE_RAGDOLL_PHYSICS.launchLiftBase +
+        falloff * SIEGE_RAGDOLL_PHYSICS.launchLiftByExposure +
+        directBonus * SIEGE_RAGDOLL_PHYSICS.launchLiftDirectBonus,
       z: nz * horizontalSpeed + nx * sideways
     },
     angularVelocity: {
