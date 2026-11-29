@@ -8,7 +8,7 @@ import { createFireballVisual, updateFireballVisual } from './fireball-visual.js
 import { FIREBALL_BURN, advanceFireBurnState, createFireBurnState, findFireSpreadTarget, isFireballCombustible } from './fireball-mechanics.js';
 import { gestureAimScreenPoint } from './spell-targeting.js';
 import { cameraRelativeMovement } from './camera-controls.js';
-import { disableSkinnedMeshFrustumCulling } from './character-rendering.js';
+import { disableSkinnedMeshFrustumCulling, forceOpaqueCharacterMaterials } from './character-rendering.js';
 import { WorldStreamer, WORLD_RADIUS_METERS } from './world-stream.js';
 import './style.css';
 
@@ -319,6 +319,12 @@ class FrogWizardGame {
           node.frustumCulled = true;
           if (node.geometry && !node.geometry.boundingSphere) node.geometry.computeBoundingSphere();
         });
+
+        // The source texture is RGB, but its imported FBX material can carry
+        // an erroneous glTF BLEND flag. Transparent sorting with depthWrite
+        // disabled lets the spherical Head overdraw the Hat at some angles.
+        // Restore opaque depth testing for the whole character before render.
+        forceOpaqueCharacterMaterials(model);
 
         // Animated SkinnedMesh bounds can remain tied to the bind pose. Keep
         // the hat and other deforming character parts renderable at every
