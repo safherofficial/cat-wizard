@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { clone as cloneSkinnedHierarchy } from 'three/addons/utils/SkeletonUtils.js';
 
 export const SOLDIER_MODEL_HEIGHT = 1.84;
-export const SIEGE_DETAILED_SOLDIERS_PER_FACTION = 24;
+export const SIEGE_DETAILED_SOLDIERS_PER_FACTION = 4;
 
 export const FACTION_ARMOR_ACCENTS = Object.freeze({
   attacker: '#2879e8',
@@ -100,6 +100,13 @@ function createDetailedUnitVisual(THREE, template, unit, faction) {
   visual.userData.siegePivotHeight = visual.position.y;
   model.position.y -= visual.position.y;
   visual.add(model);
+  // Troops already receive one batched instanced ground-shadow pass per
+  // faction. Avoid a second shadow draw for every close-up skinned soldier.
+  model.traverse(node => {
+    if (!node.isMesh) return;
+    node.castShadow = false;
+    node.receiveShadow = false;
+  });
   model.updateMatrixWorld(true);
 
   const modelSize = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
@@ -422,7 +429,8 @@ export function materializeSiegeSoldierForDeath(unit) {
 
 /** Replace the fallback crowd with a small hero LOD plus GPU-instanced mass ranks. */
 export function replaceSiegeTroopsWithSoldierModel(
-  THREE, source, attackers, defenders, fallbackCrowd = null
+  THREE, source, attackers, defenders, fallbackCrowd = null,
+  detailCenter = { x: 20, z: -10 }
 ) {
   if (!THREE?.Group || !source?.isObject3D ||
       !Array.isArray(attackers) || !Array.isArray(defenders)) {
@@ -485,10 +493,12 @@ export function replaceSiegeTroopsWithSoldierModel(
   const crowdByFaction = {};
   for (const faction of ['attacker', 'defender']) {
     const factionUnits = livingByFaction[faction];
+    const centerX = Number.isFinite(detailCenter?.x) ? detailCenter.x : 20;
+    const centerZ = Number.isFinite(detailCenter?.z) ? detailCenter.z : -10;
     const detailed = [...factionUnits]
       .sort((a, b) => {
-        const da = Math.hypot(a.group.position.x - 20, a.group.position.z + 10);
-        const db = Math.hypot(b.group.position.x - 20, b.group.position.z + 10);
+        const da = Math.hypot(a.group.position.x - centerX, a.group.position.z - centerZ);
+        const db = Math.hypot(b.group.position.x - centerX, b.group.position.z - centerZ);
         return da - db;
       })
       .slice(0, Math.min(SIEGE_DETAILED_SOLDIERS_PER_FACTION, factionUnits.length));

@@ -25,6 +25,7 @@ import { createSiegeRagdoll, stepSiegeRagdoll } from './siege-ragdoll.js';
 import { createSiegeSoldierFragments } from './siege-dismember.js';
 import { mountHillsWorldAsset, buildHillsWorldSurface, findBestSiegePlacement, findBestHillsWizardVantage, findHillsBattleCamera, HILLS_WORLD_TARGET } from './hills-world.js';
 import { fitFirstPersonGearModel } from './first-person-gear.js';
+import { areRequiredAssetsReady, summarizeRequiredAssets } from './loading-gate.js';
 import { applyCastleBlastDamage, buildDestructibleCastle } from './castle.js';
 import './style.css';
 
@@ -90,8 +91,12 @@ class FrogWizardGame {
     this.cameraPitchLimits = { min: 0, max: THREE.MathUtils.degToRad(66) };
     this.camera.lookAt(this.cameraLook);
     this.renderer = new THREE.WebGLRenderer({canvas,antialias:false,powerPreference:'high-performance'});
-    // Render slightly below native pixel density to keep the large meadow smooth on desktop GPUs.
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1,1) * .85);
+    // Keep the battlefield fill-rate bounded on high-DPI displays. The map
+    // remains crisp while the crowd and castle stay in view.
+    this.renderScale = .8;
+    this.frameTimeEmaMs = 16.7;
+    this.frameBudgetSamples = 0;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1) * this.renderScale);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = .92;
@@ -144,6 +149,13 @@ class FrogWizardGame {
     this.siegeMapOffset = { x: 0, z: 0 };
     this.hillsWorldSurface = null;
     this.hillsWorldModelState = 'loading';
+    this.loadingAssets = { world: 'loading', soldiers: 'loading', staff: 'loading', book: 'loading' };
+    this.loadingAssetErrors = Object.create(null);
+    this.loadingGateBusy = false;
+    this.loadingWarmupFailed = false;
+    this.gameStarted = false;
+    this.siegeSoldierSource = null;
+    this.siegeSoldierModelApplied = false;
     this.buildLighting();
     this.buildArena();
     this.loadHillsWorldModel();
@@ -166,9 +178,114 @@ class FrogWizardGame {
 
   buildArena() { buildSiegeArena(this); }
 
+  setRequiredAssetState(asset, state, error = null) {
+    if (!Object.hasOwn(this.loadingAssets, asset)) {
+      throw new RangeError('Unknown required game asset: ' + asset);
+    }
+    this.loadingAssets[asset] = state;
+    if (error) this.loadingAssetErrors[asset] = error;
+    else delete this.loadingAssetErrors[asset];
+
+    const summary = summarizeRequiredAssets(this.loadingAssets);
+    const screen = document.getElementById('loading-screen');
+    const title = document.getElementById('loading-title');
+    const caption = document.getElementById('loading-caption');
+    const retry = document.getElementById('loading-retry');
+    const failed = summary.failed;
+
+    this.setLoadingProgress(summary.complete ? 92 : summary.progress);
+    if (failed.length) {
+      screen?.classList.add('error');
+      if (title) title.textContent = 'A required game asset is missing';
+      if (caption) caption.textContent = 'Could not load: ' + failed.join(', ') + ' · retry before entering the battlefield';
+      if (retry) retry.hidden = false;
+      return;
+    }
+
+    screen?.classList.remove('error');
+    if (retry) retry.hidden = true;
+    if (title) title.textContent = summary.complete ? 'Preparing the battlefield' : 'Loading the battlefield';
+    if (caption) caption.textContent = summary.ready + ' / ' + summary.total + ' required assets loaded · models, textures and animations';
+
+    if (summary.complete) this.prepareGameStart();
+  }
+
+  async prepareGameStart() {
+    if (this.gameStarted || this.loadingGateBusy || !areRequiredAssetsReady(this.loadingAssets)) return;
+    this.loadingGateBusy = true;
+    this.loadingWarmupFailed = false;
+
+    const title = document.getElementById('loading-title');
+    const caption = document.getElementById('loading-caption');
+    const retry = document.getElementById('loading-retry');
+    try {
+      if (title) title.textContent = 'Preparing graphics and animation';
+      if (caption) caption.textContent = 'Uploading models and textures · compiling battlefield shaders';
+      if (retry) retry.hidden = true;
+      this.setLoadingProgress(94);
+
+      // Position the POV camera before shader compilation, so Three.js warms
+      // the actual visible view rather than the constructor's temporary origin.
+      animateWorld(this, 0);
+      this.scene.updateMatrixWorld(true);
+      this.camera.updateMatrixWorld(true);
+      await document.fonts?.ready;
+
+      if (typeof this.renderer.compileAsync === 'function') {
+        await this.renderer.compileAsync(this.scene, this.camera);
+      } else {
+        this.renderer.compile(this.scene, this.camera);
+      }
+
+      // The first real render uploads every visible GLTF texture, buffer and
+      // material to the GPU while the loading cover is still on screen.
+      this.renderer.render(this.scene, this.camera);
+      await new Promise(resolve => requestAnimationFrame(() => resolve()));
+      this.renderer.render(this.scene, this.camera);
+      await new Promise(resolve => requestAnimationFrame(() => resolve()));
+      this.renderer.render(this.scene, this.camera);
+
+      this.clock.reset();
+      this.clock.update();
+      this.worldTime = 0;
+      this.keys.clear();
+      this.touchMove.set(0, 0);
+      this.gameStarted = true;
+      this.loadingCompletionPending = true;
+      this.setLoadingProgress(100);
+      this.status('All game assets loaded · battlefield ready');
+      this.updateHud();
+    } catch (error) {
+      this.loadingWarmupFailed = true;
+      if (title) title.textContent = 'The battlefield could not be prepared';
+      if (caption) caption.textContent = 'Graphics initialization failed · retry the asset and GPU preparation';
+      if (retry) retry.hidden = false;
+      document.getElementById('loading-screen')?.classList.add('error');
+      console.error('The game could not finish its GPU warm-up.', error);
+    } finally {
+      this.loadingGateBusy = false;
+    }
+  }
+
+  retryFailedAssets() {
+    const failed = Object.entries(this.loadingAssets)
+      .filter(([, state]) => state === 'failed')
+      .map(([asset]) => asset);
+    document.getElementById('loading-screen')?.classList.remove('error');
+    const retry = document.getElementById('loading-retry');
+    if (retry) retry.hidden = true;
+
+    if (failed.includes('world')) this.loadHillsWorldModel();
+    if (failed.includes('soldiers')) this.loadSiegeSoldierModel();
+    if (failed.includes('staff') || failed.includes('book')) this.loadFirstPersonGearAssets();
+    if (this.loadingWarmupFailed && !failed.length) this.prepareGameStart();
+  }
+
   getGroundHeightAt(x, z) {
-    return this.hillsWorldSurface?.getExactHeightAt?.(x, z) ??
-      this.hillsWorldSurface?.getHeightAt(x, z) ?? HILLS_WORLD_TARGET.baseY;
+    // Exact GLB raycasts are used once by the placement solver. Per-frame
+    // movement, ragdolls, Fireball impacts and debris use the sampled surface;
+    // raycasting all 8,192 terrain triangles every frame was a major CPU cost.
+    return this.hillsWorldSurface?.getHeightAt(x, z) ?? HILLS_WORLD_TARGET.baseY;
   }
 
   shiftSiegeScenario(offset) {
@@ -307,14 +424,10 @@ class FrogWizardGame {
       sampledTriangles: surface.triangleCount
     };
     this.hillsWorldModelState = 'ready';
-
-    const title = document.getElementById('loading-title');
-    const caption = document.getElementById('loading-caption');
-    if (title) title.textContent = 'The Hills battlefield ready';
-    if (caption) caption.textContent = 'The imported landscape is the only world map · 160 allies · 250 defenders';
-    this.setLoadingProgress(100);
     this.status('The Hills map loaded · armies and wizard grounded on the imported terrain');
     this.updateHud();
+    this.setRequiredAssetState('world', 'ready');
+    this.applySiegeSoldierModel();
   }
 
   addPillar(x,z) {
@@ -353,6 +466,7 @@ class FrogWizardGame {
 
   loadHillsWorldModel() {
     this.hillsWorldModelState = 'loading';
+    this.setRequiredAssetState('world', 'loading');
     const loadingScreen = document.getElementById('loading-screen');
     const loadingTitle = document.getElementById('loading-title');
     const loadingCaption = document.getElementById('loading-caption');
@@ -383,25 +497,18 @@ class FrogWizardGame {
           }
           this.hillsWorldSurface = null;
           this.hillsWorldModelState = 'failed';
-          loadingScreen?.classList.add('error');
-          if (loadingTitle) loadingTitle.textContent = 'The Hills map could not be prepared';
-          if (loadingCaption) loadingCaption.textContent = 'The original GLB is required · retry the map download';
-          if (retryButton) retryButton.hidden = false;
+          this.setRequiredAssetState('world', 'failed', error);
           console.error('The supplied Hills world map could not be prepared.', error);
         }
       },
       event => {
         if (!event.lengthComputable || event.total <= 0) return;
         const percent = Math.min(99, Math.round(event.loaded / event.total * 100));
-        this.setLoadingProgress(percent);
         if (loadingCaption) loadingCaption.textContent = 'Downloading The Hills landscape · ' + percent + '%';
       },
       error => {
         this.hillsWorldModelState = 'failed';
-        loadingScreen?.classList.add('error');
-        if (loadingTitle) loadingTitle.textContent = 'The Hills map could not be loaded';
-        if (loadingCaption) loadingCaption.textContent = 'The original GLB is required · check the connection and retry';
-        if (retryButton) retryButton.hidden = false;
+        this.setRequiredAssetState('world', 'failed', error);
         console.error('The supplied Hills world map could not be loaded.', error);
       }
     );
@@ -410,36 +517,58 @@ class FrogWizardGame {
   loadSiegeSoldierModel() {
     if (!this.siege?.attackers?.length || !this.siege?.defenders?.length) return;
     this.siegeSoldierModelState = 'loading';
+    this.siegeSoldierModelApplied = false;
+    this.siegeSoldierSource = null;
+    this.setRequiredAssetState('soldiers', 'loading');
 
     new GLTFLoader().load(
       SIEGE_SOLDIER_MODEL_URL,
       gltf => {
-        try {
-          const source = gltf.scene || gltf.scenes?.[0];
-          if (!source) throw new Error('The soldier GLB has no usable scene.');
-          const detailedDefenders = Array.isArray(this.siege.defenders)
-            ? this.siege.defenders
-            : [];
-          const crowd = replaceSiegeTroopsWithSoldierModel(
-            THREE, source, this.siege.attackers, detailedDefenders,
-            this.siege.fallbackCrowd
-          );
-          this.siegeSoldierModelCount = crowd.total;
-          this.siegeSoldierDetailedCount = crowd.detailed;
-          this.siegeSoldierInstancedCount = crowd.instanced;
-          this.siege.fallbackCrowd = null;
-          this.siegeSoldierModelState = 'ready';
-        } catch (error) {
+        const source = gltf.scene || gltf.scenes?.[0];
+        if (!source) {
+          const error = new Error('The soldier GLB has no usable scene.');
           this.siegeSoldierModelState = 'failed';
-          console.error('The siege soldier model could not be applied.', error);
+          this.setRequiredAssetState('soldiers', 'failed', error);
+          return;
         }
+        this.siegeSoldierSource = source;
+        this.siegeSoldierModelState = 'downloaded';
+        this.applySiegeSoldierModel();
       },
       undefined,
       error => {
         this.siegeSoldierModelState = 'failed';
-        console.warn('The siege soldier model could not be loaded; keeping fallback troops.', error);
+        this.setRequiredAssetState('soldiers', 'failed', error);
+        console.error('The required siege soldier model could not be loaded.', error);
       }
     );
+  }
+
+  applySiegeSoldierModel() {
+    if (this.siegeSoldierModelApplied || !this.hillsWorldSurface || !this.siegeSoldierSource) return false;
+    try {
+      const crowd = replaceSiegeTroopsWithSoldierModel(
+        THREE,
+        this.siegeSoldierSource,
+        this.siege.attackers,
+        this.siege.defenders,
+        this.siege.fallbackCrowd,
+        { x: this.player.position.x, z: this.player.position.z }
+      );
+      this.siegeSoldierModelCount = crowd.total;
+      this.siegeSoldierDetailedCount = crowd.detailed;
+      this.siegeSoldierInstancedCount = crowd.instanced;
+      this.siege.fallbackCrowd = null;
+      this.siegeSoldierModelApplied = true;
+      this.siegeSoldierModelState = 'ready';
+      this.setRequiredAssetState('soldiers', 'ready');
+      return true;
+    } catch (error) {
+      this.siegeSoldierModelState = 'failed';
+      this.setRequiredAssetState('soldiers', 'failed', error);
+      console.error('The siege soldier model could not be applied.', error);
+      return false;
+    }
   }
 
   buildPlayer() {
@@ -469,13 +598,8 @@ class FrogWizardGame {
     if (this.firstPersonMode) {
       // The third-person rig is deliberately not loaded in POV; this avoids
       // downloading and animating a character that is never rendered.
-      this.modelLoadState = 'ready';
-      this.loadingCompletionPending = true;
-      const title = document.getElementById('loading-title');
-      const caption = document.getElementById('loading-caption');
-      if (title) title.textContent = 'Spellbook and staff ready';
-      if (caption) caption.textContent = 'Preparing the valley battlefield';
-      this.setLoadingProgress(100);
+      this.modelLoadState = 'not-required';
+      this.loadingCompletionPending = false;
     } else {
       this.loadMainCharacterModel();
     }
@@ -529,6 +653,9 @@ class FrogWizardGame {
     const loader = new GLTFLoader();
 
     const loadAsset = (url, mount, options, assetKey, onReady) => {
+      if (this.firstPersonGearState[assetKey] === 'ready') return;
+      this.firstPersonGearState[assetKey] = 'loading';
+      this.setRequiredAssetState(assetKey, 'loading');
       loader.load(
         url,
         gltf => {
@@ -538,17 +665,20 @@ class FrogWizardGame {
             const fitted = fitFirstPersonGearModel(source, options);
             mount.add(fitted.root);
             this.firstPersonGearMetrics[assetKey] = fitted.metrics;
-            this.firstPersonGearState[assetKey] = 'ready';
             onReady?.(fitted);
+            this.firstPersonGearState[assetKey] = 'ready';
+            this.setRequiredAssetState(assetKey, 'ready');
           } catch (error) {
             this.firstPersonGearState[assetKey] = 'failed';
-            console.error('The replacement ' + assetKey + ' asset could not be prepared.', error);
+            this.setRequiredAssetState(assetKey, 'failed', error);
+            console.error('The required ' + assetKey + ' asset could not be prepared.', error);
           }
         },
         undefined,
         error => {
           this.firstPersonGearState[assetKey] = 'failed';
-          console.warn('The replacement ' + assetKey + ' asset could not be loaded.', error);
+          this.setRequiredAssetState(assetKey, 'failed', error);
+          console.error('The required ' + assetKey + ' asset could not be loaded.', error);
         }
       );
     };
@@ -681,7 +811,7 @@ class FrogWizardGame {
     this.staff.position.x = base.x + Math.sin(time * 1.12) * amplitude * .13;
     this.staff.position.y = base.y + Math.cos(time * 1.34) * amplitude * .12;
 
-    this.updateFirstPersonStaffTip();
+    if (drawing || active) this.updateFirstPersonStaffTip();
 
     const fx = this.staffCharge;
     if (!fx) return;
@@ -923,6 +1053,7 @@ class FrogWizardGame {
 
   bindInput() {
     window.addEventListener('keydown', e => {
+      if (!this.gameStarted) return;
       const key = e.key.toLowerCase();
       if (['arrowup','arrowdown','arrowleft','arrowright',' '].includes(key)) e.preventDefault();
       if (key === 'escape' && this.gesturePointer !== null) {
@@ -945,6 +1076,7 @@ class FrogWizardGame {
 
     this.canvas.addEventListener('contextmenu', e => e.preventDefault());
     this.canvas.addEventListener('pointerdown', e => {
+      if (!this.gameStarted) return;
       // User camera control takes priority over an automatic Fireball camera move.
       if (e.pointerType === 'mouse' && e.button === 2 && this.fireballCinematic?.active) {
         interruptFireballCinematic(this.fireballCinematic);
@@ -1856,8 +1988,13 @@ class FrogWizardGame {
     const worldMove = cameraRelativeMovement(input.x, -input.y, this.cameraYaw);
     const m = new THREE.Vector2(worldMove.x, worldMove.z);
     if (m.lengthSq() > 1) m.normalize();
+    const hasInput = m.lengthSq() > .0001;
     const targetSpeed=this.keys.has('shift')?7:5.2;
     this.playerMove.lerp(m.multiplyScalar(targetSpeed),1-Math.exp(-dt*24));
+    if (!hasInput && this.playerMove.lengthSq() < .0004) {
+      this.playerMove.set(0, 0);
+      return;
+    }
 
     // Movement remains bounded to the natural overlook on The Hills map.
     const nextX=this.player.position.x+this.playerMove.x*dt;
@@ -1908,6 +2045,9 @@ class FrogWizardGame {
   updateProps(dt) {
     this.props.forEach(prop => {
       if (prop.destroyed) return;
+      const moving = Math.abs(prop.velocity.x) > .001 ||
+        Math.abs(prop.velocity.y) > .001 || Math.abs(prop.spin) > .001;
+      if (!prop.burning && !moving) return;
 
       if (prop.burning) {
         this.updateBurningProp(prop, dt);
@@ -2166,11 +2306,39 @@ class FrogWizardGame {
     animateWorld(this,realDt*this.timeScale);
   }
 
+  updateRenderBudget(frameDelta) {
+    if (!Number.isFinite(frameDelta) || frameDelta <= 0 || frameDelta > .5) return;
+    const frameMs = frameDelta * 1000;
+    this.frameTimeEmaMs += (frameMs - this.frameTimeEmaMs) * .08;
+    this.frameBudgetSamples++;
+    // Evaluate quickly on slow GPUs: at 30 FPS this reacts in about a quarter
+    // second; slower devices still get a chance to reduce fill-rate promptly.
+    if (this.frameBudgetSamples < 8) return;
+    this.frameBudgetSamples = 0;
+
+    let nextScale = this.renderScale;
+    if (this.frameTimeEmaMs > 24 && this.renderScale > .62) {
+      nextScale = Math.max(.62, this.renderScale - .05);
+    } else if (this.frameTimeEmaMs < 16.5 && this.renderScale < .82) {
+      nextScale = Math.min(.82, this.renderScale + .02);
+    }
+    if (Math.abs(nextScale - this.renderScale) < .001) return;
+
+    this.renderScale = nextScale;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1) * this.renderScale);
+    this.resize();
+  }
+
   frame(){
+    this.clock.update();
+    if (!this.gameStarted) {
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
     // Preserve elapsed time on low-refresh devices while keeping simulation
     // steps small enough for stable movement, impacts, and particle updates.
-    this.clock.update();
     const frameDelta=Math.min(this.clock.getDelta(),.25);
+    this.updateRenderBudget(frameDelta);
     const stepCount=Math.max(1,Math.ceil(frameDelta/.05));
     const realStep=frameDelta/stepCount;
     for(let i=0;i<stepCount;i++){
@@ -2203,9 +2371,7 @@ class FrogWizardGame {
     this.worldHudElapsed+=frameDelta;
     if(this.worldHudElapsed>=.2){this.worldHudElapsed=0;this.updateWorldReadout();}
     this.renderer.render(this.scene,this.camera);
-    if (this.loadingCompletionPending &&
-      this.hillsWorldModelState === 'ready' &&
-      (this.firstPersonMode || (this.frogModel && this.frogRoot?.parent === this.player))) {
+    if (this.loadingCompletionPending && this.gameStarted) {
       this.loadingCompletionPending = false;
       this.modelLoadState = 'ready';
       document.getElementById('loading-screen')?.classList.add('loaded');
@@ -2293,7 +2459,34 @@ function boot(){
         blueSoldiers: game.siege.attackers.length,
         redSoldiers: game.siege.defenders.length
       } : null,
-      loading: game.modelLoadState,
+      loading: {
+        character: game.modelLoadState,
+        gameStarted: game.gameStarted,
+        assets: { ...game.loadingAssets },
+        soldierModelApplied: game.siegeSoldierModelApplied,
+        warmupBusy: game.loadingGateBusy
+      },
+      performance: {
+        renderScale: game.renderScale,
+        averageFrameMs: game.frameTimeEmaMs,
+        drawCalls: game.renderer.info.render.calls,
+        triangles: game.renderer.info.render.triangles,
+        geometries: game.renderer.info.memory.geometries,
+        textures: game.renderer.info.memory.textures,
+        shaderPrograms: game.renderer.info.programs?.length ?? 0,
+        visibleSceneRoots: game.scene.children.map(root => {
+          let meshes = 0;
+          let instanced = 0;
+          let skinned = 0;
+          root.traverse(node => {
+            if (!node.isMesh || !node.visible) return;
+            meshes++;
+            if (node.isInstancedMesh) instanced++;
+            if (node.isSkinnedMesh) skinned++;
+          });
+          return { name: root.name || root.type, meshes, instanced, skinned };
+        }).sort((a, b) => b.meshes - a.meshes).slice(0, 30)
+      },
       world: {
         time: game.worldTime,
         timeScale: game.timeScale,
@@ -2307,10 +2500,7 @@ function boot(){
   }
   window.addEventListener('beforeunload',()=>game.dispose(),{once:true});
   document.getElementById('fullscreen-button').addEventListener('click',()=>{const el=document.getElementById('game-shell');if(!document.fullscreenElement)el.requestFullscreen?.();else document.exitFullscreen?.();});
-  document.getElementById('loading-retry').addEventListener('click',()=>{
-    if(game.hillsWorldModelState==='failed') game.loadHillsWorldModel();
-    else game.loadMainCharacterModel();
-  });
+  document.getElementById('loading-retry').addEventListener('click',()=>game.retryFailedAssets());
   document.getElementById('siege-restart')?.addEventListener('click',()=>window.location.reload());
 }
 boot();

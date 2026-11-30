@@ -32,13 +32,11 @@ test('the castle registers separately targetable and destructible sections', () 
   assert.equal(castle.foundationPart.collisionEntries.length, 0);
   assert.ok(game.obstacles.length > castle.parts.length);
   assert.equal(castle.foundation.parent, game.scene);
-  assert.ok(castle.foundation.children.length >= 9);
-  const approachPavers = castle.foundation.children.filter(child =>
-    child.isMesh && child.geometry?.type === 'BoxGeometry' &&
-    Math.abs(child.position.z) > 7
-  );
-  assert.equal(approachPavers.length, 7,
-    'the castle approach belongs to the castle foundation and follows its imported-map ground height');
+  assert.equal(castle.foundation.userData.approachPaverCount, 7);
+  assert.ok(castle.foundation.children.length <= 4,
+    'foundation stones and approach pavers are merged into one mesh per material');
+  assert.ok(castle.foundation.children.every(child => child.isMesh),
+    'the batched foundation retains renderable mesh geometry');
 
   for (const part of castle.sections) {
     assert.equal(part.kind, 'castle');

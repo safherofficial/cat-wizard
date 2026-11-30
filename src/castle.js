@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeStaticChildMeshes } from './static-mesh-batching.js';
 
 export const CASTLE_PART_LAYOUT = Object.freeze([
   Object.freeze({ id: 'front-left-tower', role: 'tower', x: -6.35, z: -106.65, yaw: 0, hp: 3.8 }),
@@ -76,6 +77,15 @@ function addPartState(game, layout, baseY, config, build) {
 
   const masonry = material(STONE);
   build(group, masonry);
+  mergeStaticChildMeshes(group, { name: 'CastleBatch_' + layout.id });
+  // The main masonry body casts the useful silhouette shadow. Decorative trim,
+  // merlons and tiny details still receive shadows but don't submit a second
+  // shadow-map draw for every material batch.
+  group.children.forEach(mesh => {
+    if (!mesh.isMesh) return;
+    mesh.castShadow = mesh.material === masonry;
+    mesh.receiveShadow = true;
+  });
 
   const state = {
     group,
@@ -349,17 +359,21 @@ export function buildDestructibleCastle(game) {
   addMesh(foundation, new THREE.BoxGeometry(17.2, .42, 14.15), foundationStone, [0, -.2, 0]);
   addMesh(foundation, new THREE.BoxGeometry(17.45, .16, 14.35), foundationTrim, [0, .02, 0]);
   game.scene.add(foundation);
+  const paverMaterials = [material('#d0c3aa'), material('#bcb29f')];
 
   for (let index = 0; index < 7; index++) {
     const paver = addMesh(
       foundation,
       new THREE.BoxGeometry(1.05, .12, .78),
-      material(index % 2 ? '#bcb29f' : '#d0c3aa'),
+      paverMaterials[index % 2],
       [(index % 2 ? .16 : -.16), .015, -104.6 + index * .78 - centerZ],
       [0, index % 2 ? .06 : -.04, 0]
     );
     paver.castShadow = false;
   }
+  foundation.userData.approachPaverCount = 7;
+  mergeStaticChildMeshes(foundation, { name: 'CastleBatch_foundation' });
+  foundation.children.forEach(mesh => { if (mesh.isMesh) mesh.castShadow = false; });
 
   // The foundation and approach pavers are a blast-damage-only castle part.
   // It is intentionally excluded from direct projectile collision so a broad
