@@ -2268,6 +2268,17 @@ function boot(){
         playerDistance: Math.hypot(game.player.position.x - game.siegePlayerStart.x, game.player.position.z - game.siegePlayerStart.z)
       } : null,
       props: { destroyed: game.propsDestroyed, total: game.props.length },
+      castle: {
+        totalParts: game.castleParts.length,
+        destroyedParts: game.castleDestroyedParts,
+        parts: game.castleParts.map(part => ({
+          id: part.castlePartId,
+          hp: part.hp,
+          initialHp: part.initialHp,
+          destroyed: part.destroyed,
+          position: { x: part.group.position.x, y: part.group.position.y, z: part.group.position.z }
+        }))
+      },
       siege: game.siege ? {
         phase: game.siege.phase,
         castsUsed: game.castCount,
