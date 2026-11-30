@@ -22,8 +22,8 @@ test('the siege scene creates armies and defense assets but no replacement map g
 
   assert.equal(arena.terrain, null);
   assert.equal(arena.terrainGenerated, false);
-  assert.equal(game.scene.getObjectByName('SiegeValleyTerrain'), null);
-  assert.equal(game.scene.getObjectByName('HighGroundWizardRidge'), null);
+  assert.equal(game.scene.getObjectByName('SiegeValleyTerrain'), undefined);
+  assert.equal(game.scene.getObjectByName('HighGroundWizardRidge'), undefined);
   assert.equal(game.scene.getObjectByName('SiegeFallbackInstancedCrowd'), game.siege.fallbackCrowd);
   assert.equal(game.meadowTerrainMeshes, undefined);
 
