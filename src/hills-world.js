@@ -397,7 +397,7 @@ export function findBestSiegePlacement(surface, {
       for (let index = 1; index <= 10; index++) {
         const t = index / 11;
         const x = playerX + (offsetX - playerX) * t;
-        const z = playerZ + (offsetZ - 102 + offsetZ) * t;
+        const z = playerZ + (-102 + offsetZ - playerZ) * t;
         const ground = surface.sampleHeightAt(x, z);
         if (ground === null) {
           valid = false;
