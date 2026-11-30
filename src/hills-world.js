@@ -632,11 +632,11 @@ export function findBestHillsWizardVantage(surface, placement, {
     if (!clear) continue;
 
     const exactScore =
-      (exactHeight - battlefieldMean) * .9 -
-      exactSlope * 22 +
-      Math.min(minExactClearance, 10) * 3.2 -
+      (exactHeight - battlefieldMean) * .55 -
+      exactSlope * 30 +
+      Math.min(minExactClearance, 10) * 4 -
       candidate.distanceFromStart * .02 -
-      candidate.distance * .003;
+      candidate.distance * .008;
     const result = {
       x: candidate.x,
       y: exactHeight,
