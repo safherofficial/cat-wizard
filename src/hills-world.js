@@ -487,9 +487,9 @@ export const HILLS_WIZARD_VANTAGE_SEARCH = Object.freeze({
   maxDistance: 150,
   minViewPitch: -42,
   maxViewPitch: -10,
-  minLineClearance: 1.15,
+  minLineClearance: 2.0,
   lineSamples: 20,
-  exactCandidates: 14
+  exactCandidates: 24
 });
 
 /**
@@ -587,12 +587,25 @@ export function findBestHillsWizardVantage(surface, placement, {
   candidates.sort((a, b) => b.score - a.score);
 
   // The heightfield is only a navigation structure. Confirm the final
-  // camera corridor and the mage's footing on exact triangles before use.
+  // camera corridor, local footing slope and mage position on exact triangles.
+  let bestExact = null;
   for (const candidate of candidates.slice(0, search.exactCandidates)) {
     const exactHeight = surface.getExactHeightAt
       ? surface.getExactHeightAt(candidate.x, candidate.z)
       : candidate.height;
     if (!Number.isFinite(exactHeight)) continue;
+
+    const slopeRadius = 3;
+    const left = surface.getExactHeightAt?.(candidate.x - slopeRadius, candidate.z);
+    const right = surface.getExactHeightAt?.(candidate.x + slopeRadius, candidate.z);
+    const back = surface.getExactHeightAt?.(candidate.x, candidate.z - slopeRadius);
+    const front = surface.getExactHeightAt?.(candidate.x, candidate.z + slopeRadius);
+    if ([left, right, back, front].some(value => !Number.isFinite(value))) continue;
+    const exactSlope = Math.hypot(
+      (right - left) / (slopeRadius * 2),
+      (front - back) / (slopeRadius * 2)
+    );
+    if (exactSlope > search.maxSlope) continue;
 
     const eyeY = exactHeight + eyeHeight;
     let minExactClearance = Infinity;
@@ -618,21 +631,29 @@ export function findBestHillsWizardVantage(surface, placement, {
     }
     if (!clear) continue;
 
-    return {
+    const exactScore =
+      (exactHeight - battlefieldMean) * .9 -
+      exactSlope * 22 +
+      Math.min(minExactClearance, 10) * 3.2 -
+      candidate.distanceFromStart * .02 -
+      candidate.distance * .003;
+    const result = {
       x: candidate.x,
       y: exactHeight,
       z: candidate.z,
       elevationAboveBattlefield: exactHeight - battlefieldMean,
-      averageSlope: candidate.slope,
+      averageSlope: exactSlope,
       horizontalDistanceToBattlefield: candidate.distance,
       viewPitch: Math.atan2(target.y - eyeY, candidate.distance),
       lineOfSightClearance: minExactClearance,
       distanceFromPreviousStart: candidate.distanceFromStart,
-      score: candidate.score,
+      score: exactScore,
       target
     };
+    if (!bestExact || result.score > bestExact.score) bestExact = result;
   }
 
+  if (bestExact) return bestExact;
   throw new Error('The Hills landscape has no nearby elevated point with a clear view of the battlefield. The wizard cannot be safely placed.');
 }
 
