@@ -23,7 +23,7 @@ import {
 } from './siege-soldiers.js';
 import { createSiegeRagdoll, stepSiegeRagdoll } from './siege-ragdoll.js';
 import { createSiegeSoldierFragments } from './siege-dismember.js';
-import { mountHillsWorldAsset, buildHillsWorldSurface, findBestSiegePlacement, findHillsBattleCamera, HILLS_WORLD_TARGET } from './hills-world.js';
+import { mountHillsWorldAsset, buildHillsWorldSurface, findBestSiegePlacement, findBestHillsWizardVantage, findHillsBattleCamera, HILLS_WORLD_TARGET } from './hills-world.js';
 import { fitFirstPersonGearModel } from './first-person-gear.js';
 import { buildDestructibleCastle } from './castle.js';
 import './style.css';
@@ -244,10 +244,10 @@ class FrogWizardGame {
     this.hillsWorldSurface = surface;
     this.hillsTerrainMeshes = surface.meshes;
 
-    const playerTarget = placement.player;
-    const exactPlayerGround = surface.getExactHeightAt?.(playerTarget.x, playerTarget.z);
-    if (Number.isFinite(exactPlayerGround)) playerTarget.y = exactPlayerGround;
-    const cameraPlacement = findHillsBattleCamera(placement);
+    // The highest point is not necessarily a useful overlook. Pick a nearby
+    // natural position whose actual GLB terrain leaves the valley unobstructed.
+    const playerTarget = findBestHillsWizardVantage(surface, placement);
+    const cameraPlacement = findHillsBattleCamera({ ...placement, player: playerTarget });
     this.siegePlayerStart = { x: playerTarget.x, z: playerTarget.z };
     this.siegeOverlook = {
       name: 'TheHillsNaturalOverlook',
@@ -302,9 +302,10 @@ class FrogWizardGame {
     this.hillsWorldPlacement = {
       offset: { ...placement.offset },
       player: { ...this.siegePlayerStart, y: this.player.position.y },
-      elevationAboveBattlefield: placement.elevation,
-      averageFormationSlope: placement.averageSlope,
-      lineOfSightPenalty: placement.obstructionPenalty,
+      elevationAboveBattlefield: playerTarget.elevationAboveBattlefield,
+      averageFormationSlope: playerTarget.averageSlope,
+      cameraLineOfSightClearance: playerTarget.lineOfSightClearance,
+      previousStartDistance: playerTarget.distanceFromPreviousStart,
       score: placement.score,
       coverage: surface.coverage,
       sampledTriangles: surface.triangleCount
