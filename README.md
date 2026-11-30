@@ -23,7 +23,7 @@ Frog Wizard runs natively in the browser on **Three.js 0.187.0** with **Vite 8.4
 
 ## World map and battlefield landscape
 
-The environment uses `new-character/the_hills.glb` as its shared map and siege-battlefield landscape asset. The same Git blob is exposed at `public/assets/the_hills.glb`, so Vite includes it in the browser build without maintaining a second copy of the binary. At runtime, `src/hills-world.js` fits the imported scene to the existing `600 × 405) metre siege-map footprint.
+The environment uses `new-character/the_hills.glb` as its shared map and siege-battlefield landscape asset. The same Git blob is exposed at `public/assets/the_hills.glb`, so Vite includes it in the browser build without maintaining a second copy of the binary. At runtime, `src/hills-world.js` fits the imported scene to the existing `600 × 405 metre siege-map footprint.
 
 The procedural battlefield heightfield remains the authority for movement, formations, projectile impacts and collision while the imported landscape is visually validated in the browser. If the GLB cannot be loaded, the existing procedural battlefield remains available.
 
