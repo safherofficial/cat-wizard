@@ -1,7 +1,7 @@
 export const SIEGE_RULES = Object.freeze({
   maxCasts: 3,
   initialAttackers: 160,
-  initialDefenders: 3_000,
+  initialDefenders: 250,
   minimumEnemyCasualtyRatio: 0.4,
   blastRadius: 13.2,
   maxAimDistance: 170,
