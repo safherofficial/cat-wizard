@@ -520,6 +520,9 @@ export function findBestHillsWizardVantage(surface, placement, {
     z: placement.offset.z + HILLS_BATTLE_CAMERA.targetLocalZ
   };
   const origin = placement.player;
+  const exactHeightAt = surface.getExactHeightAt
+    ? (x, z) => surface.getExactHeightAt(x, z)
+    : (x, z) => surface.sampleHeightAt(x, z);
   const minX = Math.max(surface.bounds.minX + 8, origin.x - search.radiusX);
   const maxX = Math.min(surface.bounds.maxX - 8, origin.x + search.radiusX);
   const minZ = Math.max(surface.bounds.minZ + 8, origin.z - search.radiusZ);
@@ -594,16 +597,14 @@ export function findBestHillsWizardVantage(surface, placement, {
   // camera corridor, local footing slope and mage position on exact triangles.
   let bestExact = null;
   for (const candidate of candidates.slice(0, search.exactCandidates)) {
-    const exactHeight = surface.getExactHeightAt
-      ? surface.getExactHeightAt(candidate.x, candidate.z)
-      : candidate.height;
+    const exactHeight = exactHeightAt(candidate.x, candidate.z);
     if (!Number.isFinite(exactHeight)) continue;
 
     const slopeRadius = 3;
-    const left = surface.getExactHeightAt?.(candidate.x - slopeRadius, candidate.z);
-    const right = surface.getExactHeightAt?.(candidate.x + slopeRadius, candidate.z);
-    const back = surface.getExactHeightAt?.(candidate.x, candidate.z - slopeRadius);
-    const front = surface.getExactHeightAt?.(candidate.x, candidate.z + slopeRadius);
+    const left = exactHeightAt(candidate.x - slopeRadius, candidate.z);
+    const right = exactHeightAt(candidate.x + slopeRadius, candidate.z);
+    const back = exactHeightAt(candidate.x, candidate.z - slopeRadius);
+    const front = exactHeightAt(candidate.x, candidate.z + slopeRadius);
     if ([left, right, back, front].some(value => !Number.isFinite(value))) continue;
     const exactSlope = Math.hypot(
       (right - left) / (slopeRadius * 2),
@@ -618,9 +619,7 @@ export function findBestHillsWizardVantage(surface, placement, {
       const t = index / (search.lineSamples + 1);
       const xAt = candidate.x + (target.x - candidate.x) * t;
       const zAt = candidate.z + (target.z - candidate.z) * t;
-      const ground = surface.getExactHeightAt
-        ? surface.getExactHeightAt(xAt, zAt)
-        : surface.sampleHeightAt(xAt, zAt);
+      const ground = exactHeightAt(xAt, zAt);
       if (!Number.isFinite(ground)) {
         clear = false;
         break;
