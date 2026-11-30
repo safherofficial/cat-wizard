@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import {
   buildHillsWorldSurface,
   findBestSiegePlacement,
+  findBestHillsWizardVantage,
   findHillsBattleCamera,
   fitHillsWorldAsset,
   HILLS_WORLD_TARGET,
@@ -204,17 +205,29 @@ test('the real Hills GLB produces a walkable surface and a valid mage/battlefiel
   assert.ok(placement.player.z >= HILLS_WORLD_TARGET.minZ);
   assert.ok(placement.player.z <= HILLS_WORLD_TARGET.maxZ);
 
-  const exactMageGround = surface.getExactHeightAt(placement.player.x, placement.player.z);
-  assert.ok(Number.isFinite(exactMageGround), 'the mage must be grounded against an exact source triangle');
-  const camera = findHillsBattleCamera({
-    ...placement,
-    player: { ...placement.player, y: exactMageGround }
-  });
-  assert.ok(camera.viewPitch < THREE.MathUtils.degToRad(-30), 'the camera must look down across the valley, not over the battle');
-  assert.ok(camera.viewPitch > THREE.MathUtils.degToRad(-42), 'the view must retain enough forward horizon to read the formations');
+  const vantage = findBestHillsWizardVantage(surface, placement);
+  assert.ok(Number.isFinite(vantage.y), 'the wizard must be grounded against an exact source triangle');
+  assert.ok(vantage.elevationAboveBattlefield > 25, 'the wizard must remain visibly above the armies');
+  assert.ok(vantage.averageSlope < .55, 'the selected wizard position must avoid a steep exposed ridge');
+  assert.ok(vantage.lineOfSightClearance > 1.15, 'the original GLB must not obstruct the camera corridor');
+  assert.ok(vantage.distanceFromPreviousStart > 20, 'the wizard must move away from the visually obstructed starting point');
+  assert.ok(vantage.horizontalDistanceToBattlefield < 150, 'the entire battlefield must remain comfortably within Fireball range');
+  assert.ok(vantage.x >= HILLS_WORLD_TARGET.minX && vantage.x <= HILLS_WORLD_TARGET.maxX);
+  assert.ok(vantage.z >= HILLS_WORLD_TARGET.minZ && vantage.z <= HILLS_WORLD_TARGET.maxZ);
+  const camera = findHillsBattleCamera({ ...placement, player: vantage });
+  assert.ok(camera.viewPitch < THREE.MathUtils.degToRad(-12), 'the view must look down toward the valley');
+  assert.ok(camera.viewPitch > THREE.MathUtils.degToRad(-30), 'the view must retain enough forward horizon to read the formations');
   assert.equal(camera.target.x, placement.offset.x);
   assert.equal(camera.target.z, placement.offset.z - 76);
   assert.ok(camera.horizontalDistance > 50);
+  console.log('THE_HILLS_WIZARD_VANTAGE ' + JSON.stringify({
+    position: { x: vantage.x, y: vantage.y, z: vantage.z },
+    elevationAboveBattlefield: vantage.elevationAboveBattlefield,
+    slope: vantage.averageSlope,
+    lineOfSightClearance: vantage.lineOfSightClearance,
+    distanceFromPreviousStart: vantage.distanceFromPreviousStart,
+    viewPitchDegrees: THREE.MathUtils.radToDeg(camera.viewPitch)
+  }));
 });
 
 test('the supplied landscape is fitted to the intended map and battlefield footprint', () => {
