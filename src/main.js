@@ -23,7 +23,7 @@ import {
 } from './siege-soldiers.js';
 import { createSiegeRagdoll, stepSiegeRagdoll } from './siege-ragdoll.js';
 import { createSiegeSoldierFragments } from './siege-dismember.js';
-import { mountHillsWorldAsset, buildHillsWorldSurface, findBestSiegePlacement, HILLS_WORLD_TARGET } from './hills-world.js';
+import { mountHillsWorldAsset, buildHillsWorldSurface, findBestSiegePlacement, findHillsBattleCamera, HILLS_WORLD_TARGET } from './hills-world.js';
 import { fitFirstPersonGearModel } from './first-person-gear.js';
 import { buildDestructibleCastle } from './castle.js';
 import './style.css';
@@ -167,7 +167,8 @@ class FrogWizardGame {
   buildArena() { buildSiegeArena(this); }
 
   getGroundHeightAt(x, z) {
-    return this.hillsWorldSurface?.getHeightAt(x, z) ?? HILLS_WORLD_TARGET.baseY;
+    return this.hillsWorldSurface?.getExactHeightAt?.(x, z) ??
+      this.hillsWorldSurface?.getHeightAt(x, z) ?? HILLS_WORLD_TARGET.baseY;
   }
 
   shiftSiegeScenario(offset) {
@@ -244,6 +245,9 @@ class FrogWizardGame {
     this.hillsTerrainMeshes = surface.meshes;
 
     const playerTarget = placement.player;
+    const exactPlayerGround = surface.getExactHeightAt?.(playerTarget.x, playerTarget.z);
+    if (Number.isFinite(exactPlayerGround)) playerTarget.y = exactPlayerGround;
+    const cameraPlacement = findHillsBattleCamera(placement);
     this.siegePlayerStart = { x: playerTarget.x, z: playerTarget.z };
     this.siegeOverlook = {
       name: 'TheHillsNaturalOverlook',
@@ -251,20 +255,16 @@ class FrogWizardGame {
       y: playerTarget.y,
       z: playerTarget.z
     };
-    const enemyCenter = {
-      x: placement.offset.x,
-      z: placement.offset.z - 102
-    };
-    this.cameraYaw = Math.atan2(
-      -(enemyCenter.x - this.siegePlayerStart.x),
-      -(enemyCenter.z - this.siegePlayerStart.z)
-    );
+    // Aim at the midpoint of both formations, with a pitch calculated from
+    // their real average elevation. This keeps the complete battlefield in frame.
+    this.cameraYaw = cameraPlacement.yaw;
+    this.cameraPitch = cameraPlacement.cameraPitch;
+    this.battlefieldCameraTarget = cameraPlacement.target;
+    this.battlefieldCameraMetrics = cameraPlacement;
 
     this.player.position.x = this.siegePlayerStart.x;
     this.player.position.z = this.siegePlayerStart.z;
-    this.player.position.y = surface.getHeightAt(
-      this.player.position.x, this.player.position.z
-    ) + .09;
+    this.player.position.y = playerTarget.y + .09;
 
     for (const unit of this.siege?.units || []) {
       const height = surface.getHeightAt(unit.group.position.x, unit.group.position.z);
