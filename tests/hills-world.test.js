@@ -70,7 +70,14 @@ test('the repository Hills GLB is a valid glTF 2.0 binary with scene geometry', 
     };
   }).sort((a, b) => b.size[0] * b.size[2] - a.size[0] * a.size[2]);
   console.log('THE_HILLS_MESH_MANIFEST ' + JSON.stringify({
-    nodeCount: document.nodes.length,
+    nodes: nodeNames.map(({ index, name, mesh }) => ({
+      index, name, mesh,
+      matrix: document.nodes[index].matrix || null,
+      translation: document.nodes[index].translation || null,
+      rotation: document.nodes[index].rotation || null,
+      scale: document.nodes[index].scale || null,
+      children: document.nodes[index].children || []
+    })),
     meshCount: document.meshes.length,
     meshes: meshManifest.slice(0, 24)
   }));
