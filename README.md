@@ -21,6 +21,12 @@ Frog Wizard runs natively in the browser on **Three.js 0.187.0** with **Vite 8.4
 - Fireball has layered procedural flames, embers, a moving particle trail and impact burst. VFX textures are generated locally at runtime; no paid assets or remote effect services are required.
 - Responsive browser HUD and fullscreen mode.
 
+## World map and battlefield landscape
+
+The environment uses `new-character/the_hills.glb` as its shared map and siege-battlefield landscape asset. The same Git blob is exposed at `public/assets/the_hills.glb`, so Vite includes it in the browser build without maintaining a second copy of the binary. At runtime, `src/hills-world.js` fits the imported scene to the existing `600 × 405) metre siege-map footprint.
+
+The procedural battlefield heightfield remains the authority for movement, formations, projectile impacts and collision while the imported landscape is visually validated in the browser. If the GLB cannot be loaded, the existing procedural battlefield remains available.
+
 ## Main character source and runtime asset
 
 The current protagonist is the green-robed wizard supplied in `new-character/6-Final.zip`. The FBX includes a 55-bone armature. The conversion script `tools/build-new-character.py` creates the runtime skeletal clips (Idle, Walk, Run, Cast and Hit) before exporting a self-contained glTF 2.0 binary at `public/assets/new-character.glb`.
