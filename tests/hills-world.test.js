@@ -194,9 +194,10 @@ test('the real Hills GLB produces a walkable surface and a valid mage/battlefiel
 
   assert.ok(surface.coverage > .5, 'the imported terrain should cover most of its map footprint');
   assert.ok(surface.triangleCount > 1_000, 'the surface should be sampled from real GLB triangles');
-  assert.ok(placement.elevation > 1.25, 'the mage must occupy a real natural rise');
-  assert.ok(Number.isFinite(placement.averageSlope));
-  assert.ok(Number.isFinite(placement.obstructionPenalty));
+  assert.ok(placement.elevation > 25, 'the mage must remain clearly elevated above both armies');
+  assert.ok(placement.player.y > 10, 'the selected overlook must sit on natural high ground');
+  assert.ok(placement.averageSlope < .25, 'army formations must occupy relatively level terrain');
+  assert.ok(placement.obstructionPenalty < 2, 'the mage must retain a clear view over the valley');
   assert.ok(placement.player.x >= HILLS_WORLD_TARGET.minX);
   assert.ok(placement.player.x <= HILLS_WORLD_TARGET.maxX);
   assert.ok(placement.player.z >= HILLS_WORLD_TARGET.minZ);
