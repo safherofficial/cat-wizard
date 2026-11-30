@@ -246,7 +246,6 @@ export function buildSiegeArena(game) {
   // hills, rocks, trees, banners or a substitute terrain mesh.
   game.scene.background = new THREE.Color('#b7c8c8');
   game.scene.fog = new THREE.Fog('#b7c8c8', 275, 510);
-  game.meadowTerrainMeshes = [];
 
   const attackers = [];
   const defenders = [];
