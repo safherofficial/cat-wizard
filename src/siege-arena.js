@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { SIEGE_RULES } from './siege-rules.js';
 import { buildFallbackSiegeCrowd } from './siege-soldiers.js';
+import { mergeStaticChildMeshes } from './static-mesh-batching.js';
 
 export const SIEGE_CAMERA_FOV = 78;
 export const SIEGE_CAMERA_PITCH = 1.05;
@@ -88,6 +89,14 @@ function addDefenseAsset(game, id, label, value, x, z, height, hp, radius, build
       node.castShadow = true;
       node.receiveShadow = true;
     }
+  });
+  mergeStaticChildMeshes(group, { name: 'DefenseBatch_' + id });
+  // Only the primary timber silhouette casts into the sun shadow map; smaller
+  // trim, cloth and dark hardware receive light without extra shadow draws.
+  group.children.forEach(node => {
+    if (!node.isMesh) return;
+    node.castShadow = node.material === mats.wood;
+    node.receiveShadow = true;
   });
   game.scene.add(group);
 
@@ -255,7 +264,7 @@ export function buildSiegeArena(game) {
     game.sunLight.shadow.camera.top = 165;
     game.sunLight.shadow.camera.bottom = -165;
     game.sunLight.shadow.camera.far = 420;
-    game.sunLight.shadow.mapSize.set(1024, 1024);
+    game.sunLight.shadow.mapSize.set(512, 512);
     game.sunLight.shadow.camera.updateProjectionMatrix();
   }
 

@@ -12,6 +12,8 @@ There is no procedural meadow, generated valley, synthetic terrain mesh, streame
 
 The original mesh triangles are sampled into a compact height-query grid for gameplay only. The grid is not rendered and does not create another map. Soldier grounding, mage movement, ragdolls, Fireball impacts, debris and the castle foundation all read ground height from The Hills GLB.
 
+The siege remains covered by the loading screen until the Hills map, rigged soldier model, golden staff and spellbook have all downloaded, parsed, fitted and attached. The renderer then compiles the scene shaders and warms the visible GPU resources before enabling gameplay. A failed required asset blocks startup and exposes a retry action rather than silently starting with fallback content. The third-person player rig is intentionally not downloaded in the current first-person mode because it is not rendered.
+
 At load time, a placement solver searches the imported landscape for a continuous, relatively level valley with a clear approach and a higher natural overlook. It moves the existing siege formation as one unit so the established army spacing and castle relationship remain intact. The wizard starts on the selected natural high ground, facing the enemy lines, and can reposition within a small radius without walking down into the armies.
 
 ## Battlefield

@@ -76,6 +76,32 @@ test('a loaded soldier model replaces every fallback and remains grounded at arm
   }
 });
 
+
+test('detailed soldier LOD is selected relative to the actual imported-map wizard position', () => {
+  const scene = new THREE.Scene();
+  const attackers = makeCrowdUnits(scene, 30, 'attacker', -20);
+  const defenders = makeCrowdUnits(scene, 40, 'defender', -35);
+  const fallback = buildFallbackSiegeCrowd(THREE, scene, attackers, defenders);
+  const source = makeRiggedSoldier();
+  replaceSiegeTroopsWithSoldierModel(
+    THREE, source, attackers, defenders, fallback, { x: -18.8, z: -52.8 }
+  );
+
+  const chosen = [...attackers, ...defenders].filter(unit => unit.visual);
+  assert.equal(chosen.length, SIEGE_DETAILED_SOLDIERS_PER_FACTION * 2);
+  for (const factionUnits of [attackers, defenders]) {
+    const ordered = [...factionUnits].sort((a, b) =>
+      Math.hypot(a.group.position.x + 18.8, a.group.position.z + 52.8) -
+      Math.hypot(b.group.position.x + 18.8, b.group.position.z + 52.8)
+    );
+    assert.ok(ordered.slice(0, SIEGE_DETAILED_SOLDIERS_PER_FACTION).every(unit => unit.visual),
+      'the high-detail soldiers must be the ones closest to the real wizard camera');
+  }
+
+  chosen.forEach(unit => { if (unit.visual) disposeTree(unit.visual); });
+  disposeTree(source);
+});
+
 test('soldier material accent rejects unsupported factions', () => {
   assert.throws(
     () => applyFactionArmorAccent(THREE, new THREE.MeshStandardMaterial(), 'neutral'),
@@ -240,11 +266,18 @@ test('mass armies use instanced crowd LOD and materialize the same Fireball deat
   );
   assert.equal(result.total, 70);
   assert.equal(result.detailed, SIEGE_DETAILED_SOLDIERS_PER_FACTION * 2);
-  assert.equal(result.instanced, 22);
+  assert.equal(result.instanced, 62);
   assert.equal(fallback.parent, null);
   assert.equal(scene.getObjectByName('SiegeFallbackInstancedCrowd'), undefined);
   assert.ok(scene.children.some(node => node.isInstancedMesh && node.name === 'SiegeCrowdLOD_Blue'));
   assert.ok(scene.children.some(node => node.isInstancedMesh && node.name === 'SiegeCrowdLOD_Red'));
+  for (const unit of [...attackers, ...defenders].filter(value => value.visual)) {
+    unit.visual.traverse(node => {
+      if (!node.isMesh) return;
+      assert.equal(node.castShadow, false, 'soldier contact shadows are already batched per faction');
+      assert.equal(node.receiveShadow, false, 'close-up soldier meshes do not need a second shadow pass');
+    });
+  }
 
   const units = [...attackers, ...defenders];
   const casualty = units.find(unit => typeof unit.createDeathVisual === 'function');

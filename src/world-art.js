@@ -12,9 +12,9 @@ export function buildLighting(g){
   sun.shadow.mapSize.set(512,512);Object.assign(sun.shadow.camera,{left:-48,right:48,top:48,bottom:-48,near:.5,far:180});
   sun.shadow.bias=-.00018;sun.shadow.normalBias=.025;g.scene.add(sun);g.sunLight=sun;
   const fill=new THREE.DirectionalLight('#b7e9ff',.38);fill.position.set(13,10,-12);g.scene.add(fill);
-  [[-9,-4,'#ffb36b'],[0,-5,'#79e5df'],[9,3,'#9b8cff'],[-8,5,'#f08ca4'],[8,-5,'#9ce5a2']].forEach(([x,z,c])=>{
-    const l=new THREE.PointLight(c,2.8,8,2);l.position.set(x,3.1,z);g.scene.add(l);
-  });
+  // The siege scenario is placed far from world origin on the imported GLB.
+  // Five small legacy point lights were left behind at (0, 0, 0), where they
+  // never illuminate the actual battlefield but still inflate every lit shader.
 }
 
 export function buildFrogWizardFallback() {
