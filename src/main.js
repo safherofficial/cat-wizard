@@ -24,6 +24,7 @@ import {
 import { createSiegeRagdoll, stepSiegeRagdoll } from './siege-ragdoll.js';
 import { createSiegeSoldierFragments } from './siege-dismember.js';
 import { WorldStreamer, WORLD_RADIUS_METERS } from './world-stream.js';
+import { mountHillsWorldAsset } from './hills-world.js';
 import { buildDestructibleCastle } from './castle.js';
 import './style.css';
 
@@ -31,6 +32,7 @@ const W = 26, D = 15, clamp = (v,a,b) => Math.max(a,Math.min(b,v));
 const MAX_DETAILED_FIREBALL_CASUALTIES = 8;
 const MAIN_CHARACTER_MODEL_URL = `${import.meta.env.BASE_URL}assets/new-character.glb`;
 const SIEGE_SOLDIER_MODEL_URL = `${import.meta.env.BASE_URL}assets/soldier-rigged.glb`;
+const HILLS_WORLD_MODEL_URL = `${import.meta.env.BASE_URL}assets/the_hills.glb`;
 const rand = (a,b) => a + Math.random() * (b-a);
 const dist = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
 
@@ -138,6 +140,7 @@ class FrogWizardGame {
     this.restore = null;
     this.buildLighting();
     this.buildArena();
+    this.loadHillsWorldModel();
     this.loadSiegeSoldierModel();
     this.castle = buildDestructibleCastle(this);
     this.worldStreamer = new WorldStreamer(this.scene);
@@ -197,6 +200,38 @@ class FrogWizardGame {
     const edge=new THREE.LineSegments(new THREE.EdgesGeometry(body.geometry),new THREE.LineBasicMaterial({color:'#1e1820',transparent:true,opacity:.35}));edge.position.copy(body.position);group.add(edge);
     const propState={group,body,mat,type,baseColor:palette[type],height,hp,radius:Math.max(.38,width*.58),velocity:new THREE.Vector2(),spin:rand(-.2,.2),burning:null,burnVisuals:[],destroyed:false};
     this.props.push(propState);this.obstacles.push(propState);
+  }
+
+  loadHillsWorldModel() {
+    this.hillsWorldModelState = 'loading';
+
+    new GLTFLoader().load(
+      HILLS_WORLD_MODEL_URL,
+      gltf => {
+        try {
+          const source = gltf.scene || gltf.scenes?.[0];
+          if (!source) throw new Error('The hills GLB has no usable scene.');
+
+          const mounted = mountHillsWorldAsset(this.scene, source);
+          this.hillsWorldAsset = mounted.root;
+          this.hillsWorldAssetMetrics = mounted.metrics;
+          this.hillsWorldModelState = 'ready';
+        } catch (error) {
+          this.hillsWorldModelState = 'failed';
+          console.error('The hills world asset could not be applied; keeping the procedural battlefield.', error);
+        }
+      },
+      event => {
+        if (!event.lengthComputable || event.total <= 0) return;
+        const percent = Math.min(99, Math.round(event.loaded / event.total * 100));
+        const caption = document.getElementById('loading-caption');
+        if (caption) caption.textContent = 'Loading battlefield landscape · ' + percent + '%';
+      },
+      error => {
+        this.hillsWorldModelState = 'failed';
+        console.warn('The hills world asset could not be loaded; keeping the procedural battlefield.', error);
+      }
+    );
   }
 
   loadSiegeSoldierModel() {
@@ -2074,6 +2109,7 @@ class FrogWizardGame {
     }
     this.clearGlyphDrawing();
     this.worldStreamer?.dispose();
+    if(this.hillsWorldAsset){this.scene.remove(this.hillsWorldAsset);disposeObjectTree(this.hillsWorldAsset);}
     if(this.frogRoot)disposeObjectTree(this.frogRoot);
     this.renderer.dispose();
   }
