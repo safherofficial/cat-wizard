@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { siegeTerrainHeightAt } from './siege-arena.js';
 
 export const CASTLE_PART_LAYOUT = Object.freeze([
   Object.freeze({ id: 'front-left-tower', role: 'tower', x: -6.35, z: -106.65, yaw: 0, hp: 3.8 }),
@@ -317,7 +316,7 @@ export function buildDestructibleCastle(game) {
 
   const centerX = 0;
   const centerZ = -112;
-  const baseY = siegeTerrainHeightAt(centerX, centerZ);
+  const baseY = game.getGroundHeightAt?.(centerX, centerZ) ?? 0;
   game.castleParts = [];
   game.castleDestroyedParts = 0;
 
@@ -332,10 +331,10 @@ export function buildDestructibleCastle(game) {
 
   for (let index = 0; index < 7; index++) {
     const paver = addMesh(
-      game.scene,
+      foundation,
       new THREE.BoxGeometry(1.05, .12, .78),
       material(index % 2 ? '#bcb29f' : '#d0c3aa'),
-      [-.0 + (index % 2 ? .16 : -.16), baseY + .015, -104.6 + index * .78],
+      [(index % 2 ? .16 : -.16), .015, -104.6 + index * .78 - centerZ],
       [0, index % 2 ? .06 : -.04, 0]
     );
     paver.castShadow = false;
