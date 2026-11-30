@@ -41,7 +41,7 @@ function loadSourceGlbScene(buffer) {
     const bufferView = document.bufferViews[accessor.bufferView];
     const component = componentInfo[accessor.componentType];
     const components = componentCount[accessor.type];
-    assert.ok(component && components, 'test loader supports the GLB's vertex/index accessor types');
+    assert.ok(component && components, "test loader supports the GLB's vertex/index accessor types");
     const stride = bufferView.byteStride || component.bytes * components;
     const base = (bufferView.byteOffset || 0) + (accessor.byteOffset || 0);
     const view = new DataView(binary.buffer, binary.byteOffset, binary.byteLength);
