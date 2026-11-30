@@ -483,8 +483,7 @@ class FrogWizardGame {
 
   updateFirstPersonStaffTip() {
     if (!this.staffTipAnchor || !this.camera) return;
-    this.camera.updateMatrixWorld(true);
-    this.staffTipAnchor.updateMatrixWorld(true);
+    this.camera.updateWorldMatrix(true, true);
     const worldTip = this.staffTipAnchor.getWorldPosition(new THREE.Vector3());
     this.staffTipLocal.copy(this.camera.worldToLocal(worldTip));
   }
