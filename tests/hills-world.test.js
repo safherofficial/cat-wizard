@@ -13,6 +13,99 @@ import {
 const closeTo = (actual, expected, tolerance = 1e-4) =>
   assert.ok(Math.abs(actual - expected) <= tolerance, `expected ${actual} to be close to ${expected}`);
 
+function loadSourceGlbScene(buffer) {
+  let offset = 12;
+  let document = null;
+  let binary = null;
+  while (offset + 8 <= buffer.length) {
+    const length = buffer.readUInt32LE(offset);
+    const type = buffer.readUInt32LE(offset + 4);
+    offset += 8;
+    const chunk = buffer.subarray(offset, offset + length);
+    if (type === 0x4e4f534a) document = JSON.parse(chunk.toString('utf8').trim());
+    if (type === 0x004e4942) binary = chunk;
+    offset += length;
+  }
+  assert.ok(document && binary, 'the source GLB must contain JSON and binary chunks');
+
+  const componentInfo = {
+    5121: { bytes: 1, read: (view, at) => view.getUint8(at) },
+    5123: { bytes: 2, read: (view, at) => view.getUint16(at, true) },
+    5125: { bytes: 4, read: (view, at) => view.getUint32(at, true) },
+    5126: { bytes: 4, read: (view, at) => view.getFloat32(at, true) }
+  };
+  const componentCount = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 };
+
+  function readAccessor(index) {
+    const accessor = document.accessors[index];
+    const bufferView = document.bufferViews[accessor.bufferView];
+    const component = componentInfo[accessor.componentType];
+    const components = componentCount[accessor.type];
+    assert.ok(component && components, 'test loader supports the GLB's vertex/index accessor types');
+    const stride = bufferView.byteStride || component.bytes * components;
+    const base = (bufferView.byteOffset || 0) + (accessor.byteOffset || 0);
+    const view = new DataView(binary.buffer, binary.byteOffset, binary.byteLength);
+    const values = new Array(accessor.count * components);
+    for (let item = 0; item < accessor.count; item++) {
+      for (let axis = 0; axis < components; axis++) {
+        values[item * components + axis] = component.read(
+          view, base + item * stride + axis * component.bytes
+        );
+      }
+    }
+    return { values, components, componentType: accessor.componentType };
+  }
+
+  function makeGeometry(primitive) {
+    const geometry = new THREE.BufferGeometry();
+    const positions = readAccessor(primitive.attributes.POSITION);
+    geometry.setAttribute(
+      'position',
+      new THREE.Float32BufferAttribute(positions.values, positions.components)
+    );
+    if (primitive.indices !== undefined) {
+      const indices = readAccessor(primitive.indices);
+      geometry.setIndex(indices.values);
+    }
+    geometry.computeVertexNormals();
+    geometry.computeBoundingBox();
+    return geometry;
+  }
+
+  function makeNode(index) {
+    const definition = document.nodes[index];
+    const node = new THREE.Group();
+    node.name = definition.name || 'GLB_Node_' + index;
+    if (definition.matrix) {
+      node.matrix.fromArray(definition.matrix);
+      node.matrixAutoUpdate = false;
+    } else {
+      if (definition.translation) node.position.fromArray(definition.translation);
+      if (definition.rotation) node.quaternion.fromArray(definition.rotation);
+      if (definition.scale) node.scale.fromArray(definition.scale);
+    }
+
+    if (definition.mesh !== undefined) {
+      const meshDefinition = document.meshes[definition.mesh];
+      for (const primitive of meshDefinition.primitives || []) {
+        node.add(new THREE.Mesh(
+          makeGeometry(primitive),
+          new THREE.MeshStandardMaterial({ color: '#78906b', roughness: .96 })
+        ));
+      }
+    }
+    for (const child of definition.children || []) node.add(makeNode(child));
+    return node;
+  }
+
+  const sceneDefinition = document.scenes[document.scene || 0];
+  const scene = new THREE.Group();
+  scene.name = 'TheHillsSourceGLBScene';
+  for (const rootNode of sceneDefinition.nodes || []) scene.add(makeNode(rootNode));
+  scene.updateMatrixWorld(true);
+  return scene;
+}
+
 function makeSlopedLandscape(target) {
   const segments = 10;
   const positions = [];
@@ -81,6 +174,23 @@ test('the repository Hills GLB is a valid glTF 2.0 binary with scene geometry', 
     meshCount: document.meshes.length,
     meshes: meshManifest.slice(0, 24)
   }));
+});
+
+test('the real Hills GLB produces a walkable surface and a valid mage/battlefield placement', () => {
+  const source = loadSourceGlbScene(fs.readFileSync('new-character/the_hills.glb'));
+  const fitted = fitHillsWorldAsset(source);
+  const surface = buildHillsWorldSurface(fitted.root);
+  const placement = findBestSiegePlacement(surface);
+
+  assert.ok(surface.coverage > .5, 'the imported terrain should cover most of its map footprint');
+  assert.ok(surface.triangleCount > 1_000, 'the surface should be sampled from real GLB triangles');
+  assert.ok(placement.elevation > 1.25, 'the mage must occupy a real natural rise');
+  assert.ok(Number.isFinite(placement.averageSlope));
+  assert.ok(Number.isFinite(placement.obstructionPenalty));
+  assert.ok(placement.player.x >= HILLS_WORLD_TARGET.minX);
+  assert.ok(placement.player.x <= HILLS_WORLD_TARGET.maxX);
+  assert.ok(placement.player.z >= HILLS_WORLD_TARGET.minZ);
+  assert.ok(placement.player.z <= HILLS_WORLD_TARGET.maxZ);
 });
 
 test('the supplied landscape is fitted to the intended map and battlefield footprint', () => {
