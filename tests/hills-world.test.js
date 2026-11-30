@@ -52,6 +52,28 @@ test('the repository Hills GLB is a valid glTF 2.0 binary with scene geometry', 
   assert.ok(document.scenes?.length, 'the source GLB must contain a scene');
   assert.ok(document.meshes?.length, 'the source GLB must contain mesh geometry');
   assert.ok(document.nodes?.length, 'the source GLB must contain scene nodes');
+
+  const nodeNames = document.nodes.map((node, index) => ({
+    index, name: node.name || null, mesh: node.mesh ?? null
+  }));
+  const meshManifest = document.meshes.map((mesh, meshIndex) => {
+    const node = nodeNames.find(entry => entry.mesh === meshIndex);
+    const primitive = mesh.primitives?.[0];
+    const accessor = document.accessors?.[primitive?.attributes?.POSITION];
+    const min = accessor?.min || [0, 0, 0];
+    const max = accessor?.max || [0, 0, 0];
+    return {
+      node: node?.name || null,
+      mesh: mesh.name || null,
+      vertices: accessor?.count || 0,
+      size: max.map((value, axis) => value - min[axis])
+    };
+  }).sort((a, b) => b.size[0] * b.size[2] - a.size[0] * a.size[2]);
+  console.log('THE_HILLS_MESH_MANIFEST ' + JSON.stringify({
+    nodeCount: document.nodes.length,
+    meshCount: document.meshes.length,
+    meshes: meshManifest.slice(0, 24)
+  }));
 });
 
 test('the supplied landscape is fitted to the intended map and battlefield footprint', () => {
