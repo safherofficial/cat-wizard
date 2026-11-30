@@ -571,11 +571,11 @@ export function findBestHillsWizardVantage(surface, placement, {
 
       const distanceFromStart = Math.hypot(x - origin.x, z - origin.z);
       const score =
-        elevation * .9 -
-        slope * 18 +
-        Math.min(minClearance, 8) * 1.3 -
+        elevation * .55 -
+        slope * 30 +
+        Math.min(minClearance, 10) * 4 -
         distanceFromStart * .02 -
-        distance * .003;
+        distance * .008;
 
       candidates.push({
         x, z, height, elevation, slope, distance,
