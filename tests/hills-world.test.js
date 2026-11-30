@@ -105,8 +105,8 @@ test('the battlefield placement solver selects a raised natural overlook above a
   };
   const heightAt = (x, z) => {
     if (x < bounds.minX || x > bounds.maxX || z < bounds.minZ || z > bounds.maxZ) return null;
-    const dx = (x - 20) / 34;
-    const dz = (z + 10) / 29;
+    const dx = (x - 20) / 30;
+    const dz = (z + 10) / 15;
     return 48 * Math.exp(-.5 * (dx * dx + dz * dz));
   };
   const surface = {
