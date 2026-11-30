@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import {
+  advanceFireballCinematic,
+  renderFireballCinematicOverlay
+} from './fireball-cinematic.js';
 
 export function buildLighting(g){
   g.scene.background=new THREE.Color('#83d1ed');g.scene.fog=new THREE.Fog('#b9e2e8',280,760);
@@ -119,7 +123,68 @@ export function buildWisps() {
   return [];
 }
 
-// The landscape is rendered exclusively from The Hills GLB. This hook remains
-// intentionally empty so the shared frame loop does not rebuild or animate
-// any procedural map, meadow, forest or terrain.
-export function animateWorld() {}
+/**
+ * Player/camera director retained independently of the removed meadow renderer.
+ * First person stays grounded to the imported GLB; the Fireball cinematic may
+ * temporarily steer the lens and offset without changing the map or aim anchor.
+ */
+export function animateWorld(game, dt) {
+  if (game.player && game.firstPersonMode) {
+    const player = game.player.position;
+    const neutralPitch = Math.atan2(6.05, 10.25);
+    const viewPitch = THREE.MathUtils.clamp(
+      neutralPitch - game.cameraPitch - .085, -.72, .24
+    );
+    const cinematic = game.fireballCinematic;
+
+    if (cinematic?.active) {
+      advanceFireballCinematic(
+        cinematic, dt,
+        player.x, player.y + 1.62, player.z,
+        game.cameraYaw, viewPitch
+      );
+      game.camera.position.set(
+        player.x + cinematic.offsetX,
+        player.y + 1.62 + cinematic.offsetY,
+        player.z + cinematic.offsetZ
+      );
+      game.camera.rotation.order = 'YXZ';
+      game.camera.rotation.set(cinematic.pitch, cinematic.yaw, cinematic.roll, 'YXZ');
+      if (Math.abs(game.camera.fov - cinematic.fov) > .015) {
+        game.camera.fov = cinematic.fov;
+        game.camera.updateProjectionMatrix();
+      }
+    } else {
+      game.camera.position.set(player.x, player.y + 1.62, player.z);
+      game.camera.rotation.order = 'YXZ';
+      game.camera.rotation.set(viewPitch, game.cameraYaw, 0, 'YXZ');
+      if (Math.abs(game.camera.fov - game.baseCameraFov) > .015) {
+        game.camera.fov = game.baseCameraFov;
+        game.camera.updateProjectionMatrix();
+      }
+    }
+    renderFireballCinematicOverlay(game.fireballCinematicOverlay, cinematic);
+    game.camera.updateMatrixWorld(true);
+  } else if (game.player) {
+    const player = game.player.position;
+    const look = new THREE.Vector3(player.x, player.y + 1.2, player.z - 2.45);
+    const horizontal = game.cameraDistance * Math.cos(game.cameraPitch);
+    const vertical = game.cameraDistance * Math.sin(game.cameraPitch);
+    const cameraTarget = new THREE.Vector3(
+      look.x + Math.sin(game.cameraYaw) * horizontal,
+      look.y + vertical,
+      look.z + Math.cos(game.cameraYaw) * horizontal
+    );
+    const smoothing = 1 - Math.exp(-dt * 16);
+    game.camera.position.lerp(cameraTarget, smoothing);
+    game.cameraLook.lerp(look, smoothing);
+    game.camera.lookAt(game.cameraLook);
+  }
+
+  if (game.sunLight && game.player) {
+    const player = game.player.position;
+    game.sunLight.position.set(player.x - 42, player.y + 72, player.z + 32);
+    game.sunLight.target.position.set(player.x, player.y, player.z);
+    game.sunLight.target.updateMatrixWorld();
+  }
+}
