@@ -25,6 +25,13 @@ test('the castle registers separately targetable and destructible sections', () 
   assert.equal(game.props.length, CASTLE_PART_LAYOUT.length);
   assert.ok(game.obstacles.length > castle.parts.length);
   assert.equal(castle.foundation.parent, game.scene);
+  assert.ok(castle.foundation.children.length >= 9);
+  const approachPavers = castle.foundation.children.filter(child =>
+    child.isMesh && child.geometry?.type === 'BoxGeometry' &&
+    Math.abs(child.position.z) > 7
+  );
+  assert.equal(approachPavers.length, 7,
+    'the castle approach belongs to the castle foundation and follows its imported-map ground height');
 
   for (const part of castle.parts) {
     assert.equal(part.kind, 'castle');

@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { SpellVFX } from './spell-vfx.js';
 import { clone as cloneSkinnedModel } from 'three/addons/utils/SkeletonUtils.js';
 import { buildLighting as buildArtLighting, animateWorld } from './world-art.js';
-import { buildSiegeArena, siegeTerrainHeightAt, SIEGE_CAMERA_FOV, SIEGE_CAMERA_PITCH, SIEGE_CAMERA_YAW, SIEGE_PLAYER_START, SIEGE_PLAYER_MOVEMENT_RADIUS, SIEGE_HERO_HILL, constrainWizardToOverlook } from './siege-arena.js';
+import { buildSiegeArena, SIEGE_CAMERA_FOV, SIEGE_CAMERA_PITCH, SIEGE_CAMERA_YAW, SIEGE_PLAYER_START, SIEGE_PLAYER_MOVEMENT_RADIUS, constrainWizardToOverlook } from './siege-arena.js';
 import { SIEGE_RULES, applySiegeBlast, countLiving, evaluateSiege, remainingDefenseValue } from './siege-rules.js';
 import { recognizeGesture } from './gesture.js';
 import { fireballGlyphChargeProgress } from './fireball-charge.js';
@@ -23,8 +23,7 @@ import {
 } from './siege-soldiers.js';
 import { createSiegeRagdoll, stepSiegeRagdoll } from './siege-ragdoll.js';
 import { createSiegeSoldierFragments } from './siege-dismember.js';
-import { WorldStreamer, WORLD_RADIUS_METERS } from './world-stream.js';
-import { mountHillsWorldAsset } from './hills-world.js';
+import { mountHillsWorldAsset, buildHillsWorldSurface, findBestSiegePlacement, HILLS_WORLD_TARGET } from './hills-world.js';
 import { fitFirstPersonGearModel } from './first-person-gear.js';
 import { buildDestructibleCastle } from './castle.js';
 import './style.css';
@@ -141,23 +140,19 @@ class FrogWizardGame {
     this.worldTime = 0;
     this.timeScale = 1;
     this.restore = null;
+    this.siegePlayerStart = { ...SIEGE_PLAYER_START };
+    this.siegeMapOffset = { x: 0, z: 0 };
+    this.hillsWorldSurface = null;
+    this.hillsWorldModelState = 'loading';
     this.buildLighting();
     this.buildArena();
     this.loadHillsWorldModel();
     this.loadSiegeSoldierModel();
     this.castle = buildDestructibleCastle(this);
-    this.worldStreamer = new WorldStreamer(this.scene);
-    const streamedHeightAt = this.worldStreamer.getHeightAt.bind(this.worldStreamer);
-    this.worldStreamer.getHeightAt = (x, z) => (
-      x >= -300 && x <= 300 && z >= -340 && z <= 65
-        ? siegeTerrainHeightAt(x, z)
-        : streamedHeightAt(x, z)
-    );
     this.buildPlayer();
     this.buildFirstPersonGear();
     this.buildFireballAimPreview();
-    this.worldStreamer.update(this.player.position.x,this.player.position.z);
-    this.player.position.y=this.worldStreamer.getHeightAt(this.player.position.x,this.player.position.z)+.09;
+    this.player.position.y=this.getGroundHeightAt(this.player.position.x,this.player.position.z)+.09;
     this.worldHudElapsed=0;
     this.bindInput();
     this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -170,6 +165,160 @@ class FrogWizardGame {
   buildLighting() { buildArtLighting(this); }
 
   buildArena() { buildSiegeArena(this); }
+
+  getGroundHeightAt(x, z) {
+    return this.hillsWorldSurface?.getHeightAt(x, z) ?? HILLS_WORLD_TARGET.baseY;
+  }
+
+  shiftSiegeScenario(offset) {
+    const dx = Number.isFinite(offset?.x) ? offset.x : 0;
+    const dz = Number.isFinite(offset?.z) ? offset.z : 0;
+    if (Math.abs(dx) < 1e-6 && Math.abs(dz) < 1e-6) return;
+
+    this.player.position.x += dx;
+    this.player.position.z += dz;
+
+    for (const unit of this.siege?.units || []) {
+      unit.group.position.x += dx;
+      unit.group.position.z += dz;
+      unit.initialX += dx;
+      unit.initialZ += dz;
+    }
+
+    for (const prop of this.props) {
+      if (prop.group) {
+        prop.group.position.x += dx;
+        prop.group.position.z += dz;
+      }
+      if (prop.physicsBounds) {
+        prop.physicsBounds.minX += dx;
+        prop.physicsBounds.maxX += dx;
+        prop.physicsBounds.minZ += dz;
+        prop.physicsBounds.maxZ += dz;
+      }
+    }
+
+    for (const obstacle of this.obstacles) {
+      if (!obstacle.fixed) continue;
+      if (obstacle.parentPart?.group) {
+        const group = obstacle.parentPart.group;
+        const yaw = group.rotation.y || 0;
+        const cos = Math.cos(yaw);
+        const sin = Math.sin(yaw);
+        obstacle.x = group.position.x + cos * (obstacle.localX || 0) + sin * (obstacle.localZ || 0);
+        obstacle.z = group.position.z - sin * (obstacle.localX || 0) + cos * (obstacle.localZ || 0);
+      } else {
+        obstacle.x += dx;
+        obstacle.z += dz;
+      }
+    }
+
+    if (this.castle?.foundation) {
+      this.castle.foundation.position.x += dx;
+      this.castle.foundation.position.z += dz;
+    }
+    if (this.castle?.center) {
+      this.castle.center.x += dx;
+      this.castle.center.z += dz;
+    }
+    if (this.siege) {
+      this.siege.assaultTargetZ += dz;
+      this.siege.retreatTargetZ += dz;
+    }
+
+    this.siegeMapOffset = { x: dx, z: dz };
+    this.siegePlayerStart = {
+      x: SIEGE_PLAYER_START.x + dx,
+      z: SIEGE_PLAYER_START.z + dz
+    };
+  }
+
+  applyHillsWorldSurface(surface) {
+    if (!surface?.getHeightAt || !Array.isArray(surface.meshes)) {
+      throw new TypeError('The Hills GLB must provide a sampled ground surface.');
+    }
+
+    const placement = findBestSiegePlacement(surface);
+    this.shiftSiegeScenario(placement.offset);
+    this.hillsWorldSurface = surface;
+    this.hillsTerrainMeshes = surface.meshes;
+
+    const playerTarget = placement.player;
+    this.siegePlayerStart = { x: playerTarget.x, z: playerTarget.z };
+    this.siegeOverlook = {
+      name: 'TheHillsNaturalOverlook',
+      x: playerTarget.x,
+      y: playerTarget.y,
+      z: playerTarget.z
+    };
+    const enemyCenter = {
+      x: placement.offset.x,
+      z: placement.offset.z - 102
+    };
+    this.cameraYaw = Math.atan2(
+      -(enemyCenter.x - this.siegePlayerStart.x),
+      -(enemyCenter.z - this.siegePlayerStart.z)
+    );
+
+    this.player.position.x = this.siegePlayerStart.x;
+    this.player.position.z = this.siegePlayerStart.z;
+    this.player.position.y = surface.getHeightAt(
+      this.player.position.x, this.player.position.z
+    ) + .09;
+
+    for (const unit of this.siege?.units || []) {
+      const height = surface.getHeightAt(unit.group.position.x, unit.group.position.z);
+      unit.group.position.y = height;
+      unit.initialY = height;
+    }
+
+    for (const prop of this.props) {
+      if (!prop.group) continue;
+      const height = surface.getHeightAt(prop.group.position.x, prop.group.position.z);
+      prop.group.position.y = height;
+
+      const yaw = prop.group.rotation.y || 0;
+      const cos = Math.cos(yaw);
+      const sin = Math.sin(yaw);
+      for (const entry of prop.collisionEntries || []) {
+        entry.x = prop.group.position.x + cos * (entry.localX || 0) + sin * (entry.localZ || 0);
+        entry.z = prop.group.position.z - sin * (entry.localX || 0) + cos * (entry.localZ || 0);
+        entry.projectileCenterY = height + (entry.localY || 0);
+      }
+    }
+
+    if (this.castle?.foundation) {
+      const center = this.castle.center || {
+        x: this.castle.foundation.position.x,
+        z: this.castle.foundation.position.z
+      };
+      const height = surface.getHeightAt(center.x, center.z);
+      this.castle.foundation.position.y = height;
+      if (this.castle.center) this.castle.center.y = height;
+    }
+
+    syncSiegeCrowdUnits(this.siege?.units || []);
+    this.scene.updateMatrixWorld(true);
+    this.hillsWorldPlacement = {
+      offset: { ...placement.offset },
+      player: { ...this.siegePlayerStart, y: this.player.position.y },
+      elevationAboveBattlefield: placement.elevation,
+      averageFormationSlope: placement.averageSlope,
+      lineOfSightPenalty: placement.obstructionPenalty,
+      score: placement.score,
+      coverage: surface.coverage,
+      sampledTriangles: surface.triangleCount
+    };
+    this.hillsWorldModelState = 'ready';
+
+    const title = document.getElementById('loading-title');
+    const caption = document.getElementById('loading-caption');
+    if (title) title.textContent = 'The Hills battlefield ready';
+    if (caption) caption.textContent = 'The imported landscape is the only world map · 160 allies · 3,000 defenders';
+    this.setLoadingProgress(100);
+    this.status('The Hills map loaded · armies and wizard grounded on the imported terrain');
+    this.updateHud();
+  }
 
   addPillar(x,z) {
     const group=new THREE.Group();group.position.set(x,0,z);this.scene.add(group);
@@ -207,32 +356,56 @@ class FrogWizardGame {
 
   loadHillsWorldModel() {
     this.hillsWorldModelState = 'loading';
+    const loadingScreen = document.getElementById('loading-screen');
+    const loadingTitle = document.getElementById('loading-title');
+    const loadingCaption = document.getElementById('loading-caption');
+    const retryButton = document.getElementById('loading-retry');
+    loadingScreen?.classList.remove('loaded', 'error');
+    if (loadingTitle) loadingTitle.textContent = 'Loading The Hills world map';
+    if (loadingCaption) loadingCaption.textContent = 'Preparing the imported landscape and battlefield surface';
+    if (retryButton) retryButton.hidden = true;
+    this.setLoadingProgress(null);
 
     new GLTFLoader().load(
       HILLS_WORLD_MODEL_URL,
       gltf => {
         try {
           const source = gltf.scene || gltf.scenes?.[0];
-          if (!source) throw new Error('The hills GLB has no usable scene.');
+          if (!source) throw new Error('The Hills GLB has no usable scene.');
 
           const mounted = mountHillsWorldAsset(this.scene, source);
           this.hillsWorldAsset = mounted.root;
           this.hillsWorldAssetMetrics = mounted.metrics;
-          this.hillsWorldModelState = 'ready';
+          const surface = buildHillsWorldSurface(mounted.root, HILLS_WORLD_TARGET);
+          this.applyHillsWorldSurface(surface);
         } catch (error) {
+          if (this.hillsWorldAsset) {
+            this.scene.remove(this.hillsWorldAsset);
+            disposeObjectTree(this.hillsWorldAsset);
+            this.hillsWorldAsset = null;
+          }
+          this.hillsWorldSurface = null;
           this.hillsWorldModelState = 'failed';
-          console.error('The hills world asset could not be applied; keeping the procedural battlefield.', error);
+          loadingScreen?.classList.add('error');
+          if (loadingTitle) loadingTitle.textContent = 'The Hills map could not be prepared';
+          if (loadingCaption) loadingCaption.textContent = 'The original GLB is required · retry the map download';
+          if (retryButton) retryButton.hidden = false;
+          console.error('The supplied Hills world map could not be prepared.', error);
         }
       },
       event => {
         if (!event.lengthComputable || event.total <= 0) return;
         const percent = Math.min(99, Math.round(event.loaded / event.total * 100));
-        const caption = document.getElementById('loading-caption');
-        if (caption) caption.textContent = 'Loading battlefield landscape · ' + percent + '%';
+        this.setLoadingProgress(percent);
+        if (loadingCaption) loadingCaption.textContent = 'Downloading The Hills landscape · ' + percent + '%';
       },
       error => {
         this.hillsWorldModelState = 'failed';
-        console.warn('The hills world asset could not be loaded; keeping the procedural battlefield.', error);
+        loadingScreen?.classList.add('error');
+        if (loadingTitle) loadingTitle.textContent = 'The Hills map could not be loaded';
+        if (loadingCaption) loadingCaption.textContent = 'The original GLB is required · check the connection and retry';
+        if (retryButton) retryButton.hidden = false;
+        console.error('The supplied Hills world map could not be loaded.', error);
       }
     );
   }
@@ -1076,25 +1249,13 @@ class FrogWizardGame {
     this.aimRaycaster.setFromCamera(new THREE.Vector2(ndc.x, ndc.y), this.camera);
     const ray = this.aimRaycaster.ray;
 
-    // Limit terrain raycasts to chunks within Fireball range of the player.
     const playerX = this.player.position.x;
     const playerZ = this.player.position.z;
-    const nearbyTerrain = this.worldStreamer.getTerrainMeshes().filter(mesh => {
-      const parts = mesh.name.split('_');
-      if (parts.length !== 3) return true;
-      const chunkX = Number(parts[1]) * 512;
-      const chunkZ = Number(parts[2]) * 512;
-      if (!Number.isFinite(chunkX) || !Number.isFinite(chunkZ)) return true;
-      const nearestX = clamp(playerX, chunkX, chunkX + 512);
-      const nearestZ = clamp(playerZ, chunkZ, chunkZ + 512);
-      return Math.hypot(nearestX - playerX, nearestZ - playerZ) <= maxAimDistance;
-    });
 
-    // Raycast the detailed floor and breakable props. Trees and rocks use
-    // their existing swept-sphere gameplay colliders to keep preview work light.
+    // The fitted GLB is the only ground mesh. Breakable castle and defence
+    // objects are separate targets; no generated terrain chunks are queried.
     const targets = [
-      ...(this.meadowTerrainMeshes || []),
-      ...nearbyTerrain,
+      ...(this.hillsWorldSurface?.meshes || []),
       ...this.props.filter(prop => !prop.destroyed).map(prop => prop.group),
       ...(this.siege ? this.siege.units
         .filter(unit => unit.alive && unit.visual).map(unit => unit.group) : []),
@@ -1115,14 +1276,8 @@ class FrogWizardGame {
         },
         radius: obstacle.projectileRadius ?? Math.max(.8, obstacle.radius + .6)
       }));
-    const streamedColliders = this.worldStreamer
-      .getNearbyProjectileColliders(playerX, playerZ, maxAimDistance)
-      .map(obstacle => ({
-        center: { x: obstacle.x, y: obstacle.centerY, z: obstacle.z },
-        radius: obstacle.radius
-      }));
     const sphereHit = findNearestSphereHit(
-      ray.origin, rayEnd, [...staticColliders, ...streamedColliders], 0
+      ray.origin, rayEnd, staticColliders, 0
     );
     const sphereDistance = sphereHit ? sphereHit.t * maxAimDistance : Infinity;
     const useSphereHit = sphereHit && sphereDistance > .45 &&
@@ -1148,8 +1303,8 @@ class FrogWizardGame {
         : ray.direction.clone().negate();
       if (surfaceNormal.dot(ray.direction) > 0) surfaceNormal.negate();
     } else if (ray.direction.y < -.01) {
-      // Fallback for procedural ground when no render mesh is under the ray.
-      const groundHeightAt = (x, z) => this.siege ? siegeTerrainHeightAt(x, z) : this.worldStreamer.getHeightAt(x, z);
+      // Fallback samples the imported map when the camera ray misses its mesh.
+      const groundHeightAt = (x, z) => this.getGroundHeightAt(x, z);
       let distance = (groundHeightAt(ray.origin.x, ray.origin.z) - ray.origin.y) / ray.direction.y;
       if (Number.isFinite(distance) && distance > .1) {
         for (let iteration = 0; iteration < 7; iteration++) {
@@ -1284,9 +1439,6 @@ class FrogWizardGame {
   }
 
   findFireballImpact(start, end) {
-    const midX = (start.x + end.x) * 0.5;
-    const midZ = (start.z + end.z) * 0.5;
-    const searchRange = Math.hypot(end.x - start.x, end.z - start.z) * 0.5 + 2.5;
     const colliders = [];
 
     for (const prop of this.props) {
@@ -1323,13 +1475,6 @@ class FrogWizardGame {
         target: obstacle.target || obstacle
       });
     }
-    for (const obstacle of this.worldStreamer.getNearbyProjectileColliders(midX, midZ, searchRange)) {
-      colliders.push({
-        center: { x: obstacle.x, y: obstacle.centerY, z: obstacle.z },
-        radius: obstacle.radius,
-        target: obstacle
-      });
-    }
     return findNearestSphereHit(
       start, end, colliders, FIREBALL_TRAJECTORY.projectileRadius
     );
@@ -1362,7 +1507,7 @@ class FrogWizardGame {
 
     // Layer a brief hot flash over a wider ground bloom for a readable,
     // cinematic detonation without adding lights or another render pass.
-    const impactGroundHeight = this.worldStreamer.getHeightAt(point.x, point.z);
+    const impactGroundHeight = this.getGroundHeightAt(point.x, point.z);
     const impactVisuals = createFireballImpactVisuals(
       THREE, this.glowTexture, point, impactGroundHeight, blastRadius
     );
@@ -1692,9 +1837,8 @@ class FrogWizardGame {
     if(!position||!range||!this.player)return;
     const x=Math.round(this.player.position.x);
     const z=Math.round(this.player.position.z);
-    const distance=Math.hypot(this.player.position.x,this.player.position.z);
     position.textContent='X '+x.toLocaleString('en-US')+' m  ·  Z '+z.toLocaleString('en-US')+' m';
-    range.textContent=(distance/1000).toFixed(2)+' km / 30.00 km radius';
+    range.textContent='THE HILLS · '+Math.round(HILLS_WORLD_TARGET.maxX-HILLS_WORLD_TARGET.minX)+' × '+Math.round(HILLS_WORLD_TARGET.maxZ-HILLS_WORLD_TARGET.minZ)+' m map';
   }
   updatePlayer(dt){
     if(this.frogActionLock>0)this.frogActionLock=Math.max(0,this.frogActionLock-dt);
@@ -1712,26 +1856,13 @@ class FrogWizardGame {
     const targetSpeed=this.keys.has('shift')?7:5.2;
     this.playerMove.lerp(m.multiplyScalar(targetSpeed),1-Math.exp(-dt*24));
 
-    // The world uses metric coordinates: 1 unit = 1 metre, with a circular 30 km radius.
-    let nextX=this.player.position.x+this.playerMove.x*dt;
-    let nextZ=this.player.position.z+this.playerMove.y*dt;
-    const maxRadius=WORLD_RADIUS_METERS-(this.playerCollisionRadius||.5);
-    const proposedRadius=Math.hypot(nextX,nextZ);
-    if(proposedRadius>maxRadius){
-      const scale=maxRadius/proposedRadius;
-      nextX*=scale;nextZ*=scale;
-      const nx=nextX/maxRadius,nz=nextZ/maxRadius;
-      const outward=this.playerMove.x*nx+this.playerMove.y*nz;
-      if(outward>0){
-        this.playerMove.x-=nx*outward;
-        this.playerMove.y-=nz*outward;
-      }
-    }
+    // Movement remains bounded to the natural overlook on The Hills map.
+    const nextX=this.player.position.x+this.playerMove.x*dt;
+    const nextZ=this.player.position.z+this.playerMove.y*dt;
     this.player.position.x=nextX;
     this.player.position.z=nextZ;
 
-    const nearbyWorldTrees=this.worldStreamer.getNearbyColliders(nextX,nextZ,18);
-    for(const obstacle of [...this.obstacles,...nearbyWorldTrees]){
+    for(const obstacle of this.obstacles){
       if(obstacle.destroyed || obstacle.playerCollision === false)continue;
       const ox=obstacle.fixed?obstacle.x:obstacle.group.position.x;
       const oz=obstacle.fixed?obstacle.z:obstacle.group.position.z;
@@ -1747,7 +1878,8 @@ class FrogWizardGame {
     if (this.siege) {
       const constrained = constrainWizardToOverlook(
         { x: this.player.position.x, z: this.player.position.z },
-        { x: this.playerMove.x, z: this.playerMove.y }
+        { x: this.playerMove.x, z: this.playerMove.y },
+        this.siegePlayerStart
       );
       this.player.position.x = constrained.x;
       this.player.position.z = constrained.z;
@@ -1755,14 +1887,7 @@ class FrogWizardGame {
       this.playerMove.y = constrained.velocityZ;
     }
 
-    const finalRadius=Math.hypot(this.player.position.x,this.player.position.z);
-    if(finalRadius>maxRadius){
-      const scale=maxRadius/finalRadius;
-      this.player.position.x*=scale;
-      this.player.position.z*=scale;
-    }
-    this.worldStreamer.update(this.player.position.x,this.player.position.z);
-    this.player.position.y=this.worldStreamer.getHeightAt(this.player.position.x,this.player.position.z)+.09;
+    this.player.position.y=this.getGroundHeightAt(this.player.position.x,this.player.position.z)+.09;
     if (this.characterRoot && !this.firstPersonMode) {
       const moving = this.playerMove.length() > .24;
       if (moving) this.characterRoot.rotation.y = Math.atan2(this.playerMove.x, this.playerMove.y);
@@ -1825,7 +1950,7 @@ class FrogWizardGame {
         const values = ballisticPositionAt(effect.origin, effect.direction, effect.speed, effect.gravity, sampleAge);
         const next = new THREE.Vector3(values.x, values.y, values.z);
         const collision = this.findFireballImpact(previous, next);
-        const groundHeight = this.worldStreamer.getHeightAt(next.x, next.z) + FIREBALL_TRAJECTORY.groundClearance;
+        const groundHeight = this.getGroundHeightAt(next.x, next.z) + FIREBALL_TRAJECTORY.groundClearance;
         let impactPoint = null;
         if (collision) impactPoint = new THREE.Vector3(collision.point.x, collision.point.y, collision.point.z);
         else if (next.y <= groundHeight) {
@@ -1881,7 +2006,7 @@ class FrogWizardGame {
       particle.v.y -= (particle.gravity || 5) * dt;
       particle.object.position.addScaledVector(particle.v, dt);
       if (particle.siegeFragment) {
-        const groundY = this.worldStreamer.getHeightAt(
+        const groundY = this.getGroundHeightAt(
           particle.object.position.x,
           particle.object.position.z
         );
@@ -1992,7 +2117,7 @@ class FrogWizardGame {
     for (const unit of siegeUnits) {
       if (!unit.alive) {
         if (unit.ragdoll && !unit.ragdoll.removed) {
-          const ragdollState = stepSiegeRagdoll(unit, unit.ragdoll, dt, siegeTerrainHeightAt);
+          const ragdollState = stepSiegeRagdoll(unit, unit.ragdoll, dt, this.getGroundHeightAt.bind(this));
           if (ragdollState && ragdollState.opacity < 1) {
             this.fadeSiegeCasualty(unit, ragdollState.opacity);
           }
@@ -2023,7 +2148,7 @@ class FrogWizardGame {
       const delta = targetZ - unit.group.position.z;
       if (Math.abs(delta) > .12) {
         unit.group.position.z += Math.sign(delta) * Math.min(Math.abs(delta), dt * 2.8);
-        unit.group.position.y = siegeTerrainHeightAt(unit.group.position.x, unit.group.position.z);
+        unit.group.position.y = this.getGroundHeightAt(unit.group.position.x, unit.group.position.z);
         unit.group.rotation.y = delta < 0 ? 0 : Math.PI;
       }
     }
@@ -2075,9 +2200,9 @@ class FrogWizardGame {
     this.worldHudElapsed+=frameDelta;
     if(this.worldHudElapsed>=.2){this.worldHudElapsed=0;this.updateWorldReadout();}
     this.renderer.render(this.scene,this.camera);
-    if (this.loadingCompletionPending && (
-      this.firstPersonMode || (this.frogModel && this.frogRoot?.parent === this.player)
-    )) {
+    if (this.loadingCompletionPending &&
+      this.hillsWorldModelState === 'ready' &&
+      (this.firstPersonMode || (this.frogModel && this.frogRoot?.parent === this.player))) {
       this.loadingCompletionPending = false;
       this.modelLoadState = 'ready';
       document.getElementById('loading-screen')?.classList.add('loaded');
@@ -2103,7 +2228,6 @@ class FrogWizardGame {
       disposeObjectTree(this.aimPreviewMarker);
     }
     this.clearGlyphDrawing();
-    this.worldStreamer?.dispose();
     if(this.hillsWorldAsset){this.scene.remove(this.hillsWorldAsset);disposeObjectTree(this.hillsWorldAsset);}
     if(this.frogRoot)disposeObjectTree(this.frogRoot);
     this.renderer.dispose();
@@ -2131,12 +2255,14 @@ function boot(){
       },
       overlook: game.siege ? {
         name: game.siegeOverlook?.name || null,
-        start: { ...SIEGE_PLAYER_START },
+        start: { ...game.siegePlayerStart },
         playerMovementRadius: SIEGE_PLAYER_MOVEMENT_RADIUS,
-        hillRise: SIEGE_HERO_HILL.rise,
-        terrainHeight: siegeTerrainHeightAt(game.player.position.x, game.player.position.z),
-        cameraAboveGround: game.camera.position.y - siegeTerrainHeightAt(game.player.position.x, game.player.position.z),
-        playerDistance: Math.hypot(game.player.position.x - SIEGE_PLAYER_START.x, game.player.position.z - SIEGE_PLAYER_START.z)
+        terrainHeight: game.getGroundHeightAt(game.player.position.x, game.player.position.z),
+        cameraAboveGround: game.camera.position.y - game.getGroundHeightAt(game.player.position.x, game.player.position.z),
+        mapOffset: { ...game.siegeMapOffset },
+        terrainCoverage: game.hillsWorldSurface?.coverage ?? 0,
+        placement: game.hillsWorldPlacement || null,
+        playerDistance: Math.hypot(game.player.position.x - game.siegePlayerStart.x, game.player.position.z - game.siegePlayerStart.z)
       } : null,
       props: { destroyed: game.propsDestroyed, total: game.props.length },
       siege: game.siege ? {
@@ -2158,16 +2284,19 @@ function boot(){
         time: game.worldTime,
         timeScale: game.timeScale,
         casts: game.castCount,
-        radiusMeters: WORLD_RADIUS_METERS,
+        mapBounds: { ...HILLS_WORLD_TARGET },
         metersPerUnit: 1,
-        loadedChunks: game.worldStreamer.loadedChunkCount,
+        loadedMap: game.hillsWorldModelState === 'ready',
         position: { x: game.player.position.x, z: game.player.position.z }
       }
     });
   }
   window.addEventListener('beforeunload',()=>game.dispose(),{once:true});
   document.getElementById('fullscreen-button').addEventListener('click',()=>{const el=document.getElementById('game-shell');if(!document.fullscreenElement)el.requestFullscreen?.();else document.exitFullscreen?.();});
-  document.getElementById('loading-retry').addEventListener('click',()=>game.loadMainCharacterModel());
+  document.getElementById('loading-retry').addEventListener('click',()=>{
+    if(game.hillsWorldModelState==='failed') game.loadHillsWorldModel();
+    else game.loadMainCharacterModel();
+  });
   document.getElementById('siege-restart')?.addEventListener('click',()=>window.location.reload());
 }
 boot();
