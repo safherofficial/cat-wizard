@@ -17,11 +17,11 @@ At load time, a placement solver searches the imported landscape for a continuou
 ## Battlefield
 
 - **160 allied soldiers** form the blue attacking force.
-- **3,000 defenders** form three red battalions: 1,000 infantry, 1,000 spearmen and 1,000 archers.
+- **250 defenders** form three compact red battalions: 84 infantry, 83 spearmen and 83 archers.
 - Four destructible defensive assets reinforce the enemy line: two archer towers, a field ballista and a reinforced barricade.
-- The castle remains an 11-section destructible landmark: four towers, curtain walls, a gatehouse and a central keep.
+- The castle is a **12-part destructible structure**: its foundation and approach, four towers, five wall sections, a gatehouse and a central keep. Fireball blasts deal amplified masonry damage and collapse sections into physical rubble; a focused siege can bring down the entire castle.
 - Fireball casualties are resolved from each living soldier's world position and the actual impact point. The blast can eliminate both enemy and allied troops; friendly fire matters.
-- The siege succeeds only after at least **40% of the original defenders** have been eliminated and the surviving allied force is stronger than the remaining defenders plus surviving defensive-structure value.
+- The siege succeeds only after at least **100 of the original 250 defenders** have been eliminated and the surviving allied force is stronger than the remaining defenders plus surviving defensive-structure value.
 - When all three valid Fireball casts have resolved, the battle verdict appears. Surviving allied troops advance after a victory or retreat after a defeat.
 
 ## Controls and magic

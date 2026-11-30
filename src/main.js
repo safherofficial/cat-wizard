@@ -25,7 +25,7 @@ import { createSiegeRagdoll, stepSiegeRagdoll } from './siege-ragdoll.js';
 import { createSiegeSoldierFragments } from './siege-dismember.js';
 import { mountHillsWorldAsset, buildHillsWorldSurface, findBestSiegePlacement, findBestHillsWizardVantage, findHillsBattleCamera, HILLS_WORLD_TARGET } from './hills-world.js';
 import { fitFirstPersonGearModel } from './first-person-gear.js';
-import { buildDestructibleCastle } from './castle.js';
+import { applyCastleBlastDamage, buildDestructibleCastle } from './castle.js';
 import './style.css';
 
 const W = 26, D = 15, clamp = (v,a,b) => Math.max(a,Math.min(b,v));
@@ -214,10 +214,6 @@ class FrogWizardGame {
       }
     }
 
-    if (this.castle?.foundation) {
-      this.castle.foundation.position.x += dx;
-      this.castle.foundation.position.z += dz;
-    }
     if (this.castle?.center) {
       this.castle.center.x += dx;
       this.castle.center.z += dz;
@@ -315,7 +311,7 @@ class FrogWizardGame {
     const title = document.getElementById('loading-title');
     const caption = document.getElementById('loading-caption');
     if (title) title.textContent = 'The Hills battlefield ready';
-    if (caption) caption.textContent = 'The imported landscape is the only world map · 160 allies · 3,000 defenders';
+    if (caption) caption.textContent = 'The imported landscape is the only world map · 160 allies · 250 defenders';
     this.setLoadingProgress(100);
     this.status('The Hills map loaded · armies and wizard grounded on the imported terrain');
     this.updateHud();
@@ -1443,7 +1439,7 @@ class FrogWizardGame {
     const colliders = [];
 
     for (const prop of this.props) {
-      if (prop.destroyed || prop.collisionEntries?.length) continue;
+      if (prop.destroyed || prop.projectileCollision === false || prop.collisionEntries?.length) continue;
       colliders.push({
         center: {
           x: prop.group.position.x,
@@ -1620,7 +1616,13 @@ class FrogWizardGame {
     const rotationalFactor = structural ? 0.004 : 0.05;
     prop.velocity.addScaledVector(direction, impulse * structuralFactor);
     prop.spin += rand(-1,1) * Math.max(prop.kind === 'castle' ? 0.025 : 0.3, impulse * rotationalFactor);
-    prop.hp -= damage;
+    if (prop.kind === 'castle') {
+      const result = applyCastleBlastDamage(prop, damage);
+      if (!result.changed) return;
+      prop.hp = result.remainingHp;
+    } else {
+      prop.hp -= damage;
+    }
     if (prop.kind === 'castle' && prop.mat && prop.initialHp > 0) {
       const damageRatio = 1 - Math.max(0, prop.hp) / prop.initialHp;
       prop.mat.emissive.set('#6b3020');
@@ -1738,7 +1740,7 @@ class FrogWizardGame {
     disposeObjectTree(p.group);
 
     const isCastle = p.kind === 'castle';
-    const debrisCount = isCastle ? 18 : 8;
+    const debrisCount = isCastle ? 28 : 8;
     const spreadX = isCastle ? (p.fragmentSpanX || 2.4) * .5 : .28;
     const spreadZ = isCastle ? (p.fragmentSpanZ || 1.2) * .5 : .28;
     const yaw = p.group.rotation.y;
@@ -1747,7 +1749,7 @@ class FrogWizardGame {
     for (let index = 0; index < debrisCount; index++) {
       const localX = rand(-spreadX, spreadX);
       const localZ = rand(-spreadZ, spreadZ);
-      const size = isCastle ? rand(.18, .42) : rand(.08, .2);
+      const size = isCastle ? rand(.22, .58) : rand(.08, .2);
       const geometry = isCastle
         ? new THREE.DodecahedronGeometry(size, 0)
         : new THREE.BoxGeometry(size, size, size);
@@ -2266,6 +2268,17 @@ function boot(){
         playerDistance: Math.hypot(game.player.position.x - game.siegePlayerStart.x, game.player.position.z - game.siegePlayerStart.z)
       } : null,
       props: { destroyed: game.propsDestroyed, total: game.props.length },
+      castle: {
+        totalParts: game.castleParts.length,
+        destroyedParts: game.castleDestroyedParts,
+        parts: game.castleParts.map(part => ({
+          id: part.castlePartId,
+          hp: part.hp,
+          initialHp: part.initialHp,
+          destroyed: part.destroyed,
+          position: { x: part.group.position.x, y: part.group.position.y, z: part.group.position.z }
+        }))
+      },
       siege: game.siege ? {
         phase: game.siege.phase,
         castsUsed: game.castCount,

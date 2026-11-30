@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#100d14"><meta name="description" content="Frog Wizard — draw the Fireball glyph and launch a ballistic fireball through an enchanted meadow."><link rel="icon" type="image/svg+xml" href="/cat-wizard/favicon.svg">
+<meta name="theme-color" content="#100d14"><meta name="description" content="Frog Wizard — draw the Fireball glyph and launch a ballistic fireball across The Hills battlefield."><link rel="icon" type="image/svg+xml" href="/cat-wizard/favicon.svg">
 <title>Frog Wizard — Fireball Glyph</title>
 </head>
 <body>
@@ -30,9 +30,9 @@
     <div class="fireball-screen-dim" id="fireball-screen-dim" aria-hidden="true"></div>
     <div class="game-topline"><div><span class="eyebrow">THE LAST DEFENSE</span><strong>THE VALLEY OF SIEGE</strong></div><span class="world-label" id="world-label">MOUNTAIN OVERLOOK · 3 FIREBALLS · 1:1 SCALE</span></div>
     <div class="hud-left">
-      <div class="hud-card"><span class="hud-label">ENEMY TROOPS</span><strong id="enemy-count">32 / 32</strong></div>
-      <div class="hud-card"><span class="hud-label">OUR TROOPS</span><strong id="attacker-count">22 / 22</strong></div>
-      <div class="hud-card"><span class="hud-label">DEFENCE VALUE</span><strong id="defense-value">9</strong></div>
+      <div class="hud-card"><span class="hud-label">ENEMY TROOPS</span><strong id="enemy-count">250 / 250</strong></div>
+      <div class="hud-card"><span class="hud-label">OUR TROOPS</span><strong id="attacker-count">160 / 160</strong></div>
+      <div class="hud-card"><span class="hud-label">DEFENCE VALUE</span><strong id="defense-value">27</strong></div>
       <div class="hud-card"><span class="hud-label">FIREBALLS LEFT</span><strong id="casts-left">3</strong></div>
     </div>
     <div class="game-bottomline"><div class="status-indicator"><span></span><p id="game-status">Your army waits below. Three Fireballs decide the siege.</p></div><div class="cast-counter">CASTS <strong id="cast-count">0 / 3</strong></div></div>
@@ -45,10 +45,10 @@
       <button class="loading-retry" id="loading-retry" type="button" hidden>RETRY MODEL ↻</button>
     </div>
   </div>
-  <div class="game-footnote"><span>22 ALLIED · 32 DEFENDING · 3 FIREBALL CHARGES</span><span>DESKTOP + TOUCH INPUT</span></div>
+  <div class="game-footnote"><span>160 ALLIED · 250 DEFENDING · 3 FIREBALL CHARGES</span><span>DESKTOP + TOUCH INPUT</span></div>
 </section>
 <aside class="side-panel">
-  <section class="intro-block"><p class="eyebrow gold">THE FROG WIZARD</p><h1>Break their line.<br><em>Three shots. One siege.</em></h1><p class="intro-copy">From the mountain, weaken the 32 defenders protecting the castle. Your 22 soldiers advance only if your three Fireballs leave them with the advantage.</p><p class="siege-rule-copy">Eliminate at least 13 enemies, then finish with more surviving allies than enemy troops plus the defence value still standing.</p></section>
+  <section class="intro-block"><p class="eyebrow gold">THE FROG WIZARD</p><h1>Break their line.<br><em>Three shots. One siege.</em></h1><p class="intro-copy">From the mountain, weaken the 250 defenders protecting the castle. Your 160 soldiers advance only if your three Fireballs leave them with the advantage.</p><p class="siege-rule-copy">Eliminate at least 100 enemies, then finish with more surviving allies than the remaining defenders plus the defence value still standing. Fireballs can also demolish all 12 castle sections.</p></section>
   <section class="control-section"><div class="section-heading"><span>01</span><h2>MOVE</h2></div><div class="control-row"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>or arrow keys</span></div><p>Hold the right mouse button and drag to look around. WASD moves along the mountain overlook.</p></section>
   <section class="control-section"><div class="section-heading"><span>02</span><h2>CAST FIREBALL</h2></div><div class="gesture-guide"><span class="mouse-icon">◉</span><div><strong>Draw over your target</strong><small>Hold left mouse, trace a closed circle around the place you want to hit, then release.</small></div></div><div class="gesture-guide"><span class="touch-icon">⌁</span><div><strong>Touch controls</strong><small>Move on the left. Draw the circle with one finger on the right.</small></div></div><p class="slow-note">◷ &nbsp; The world slows while you draw. Your stroke stays at real speed; the arc preview shows the Fireball path.</p></section>
   <section class="spell-section"><div class="section-heading"><span>03</span><h2>ACTIVE SPELL</h2></div><div class="spell-grid">

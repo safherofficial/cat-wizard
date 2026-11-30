@@ -262,8 +262,8 @@ export function buildSiegeArena(game) {
   const attackers = [];
   const defenders = [];
 
-  // Preserve the established cinematic matchup: 160 allied troops against
-  // three red battalions totalling 3,000 individually targetable defenders.
+  // Keep the 160 allied troops against a compact 250-soldier red garrison.
+  // Each battalion retains its own role and is laid out in a tight five-row block.
   attackers.push(...formation(game, 'attacker', 'infantry', 40, 10, -18, -50, 1.55, 1.38, 0));
   attackers.push(...formation(game, 'attacker', 'infantry', 40, 10, 18, -50, 1.55, 1.38, 40));
   attackers.push(...formation(game, 'attacker', 'spearman', 20, 5, -20, -59, 1.5, 1.38, 80));
@@ -272,17 +272,17 @@ export function buildSiegeArena(game) {
   attackers.push(...formation(game, 'attacker', 'archer', 20, 5, 20, -66, 1.55, 1.42, 140));
 
   const redBattalions = [
-    { role: 'infantry', x: -28 },
-    { role: 'spearman', x: 0 },
-    { role: 'archer', x: 28 }
+    { role: 'infantry', x: -28, count: 84 },
+    { role: 'spearman', x: 0, count: 83 },
+    { role: 'archer', x: 28, count: 83 }
   ];
   let defenderStartIndex = 0;
   for (const battalion of redBattalions) {
     defenders.push(...formation(
-      game, 'defender', battalion.role, 1_000, 25,
-      battalion.x, -102, 1.0, 0.9, defenderStartIndex
+      game, 'defender', battalion.role, battalion.count, 17,
+      battalion.x, -102, 1.1, 1.08, defenderStartIndex
     ));
-    defenderStartIndex += 1_000;
+    defenderStartIndex += battalion.count;
   }
 
   const defenseAssets = [

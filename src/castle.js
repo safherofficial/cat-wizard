@@ -21,6 +21,27 @@ const ROOF = '#637b82';
 const WOOD = '#76513d';
 const GOLD = '#d8b36b';
 
+// A siege Fireball should visibly tear down masonry, not merely scorch it.
+export const CASTLE_BLAST_DAMAGE_MULTIPLIER = 2.8;
+
+export function applyCastleBlastDamage(part, damage) {
+  if (!part || part.kind !== 'castle' || part.destroyed ||
+      !Number.isFinite(part.hp) || !Number.isFinite(damage) || damage <= 0) {
+    return { changed: false, appliedDamage: 0, remainingHp: part?.hp ?? 0, shouldDestroy: false };
+  }
+
+  const appliedDamage = damage * CASTLE_BLAST_DAMAGE_MULTIPLIER;
+  part.hp = Math.max(0, part.hp - appliedDamage);
+  part.damageReceived = (part.damageReceived || 0) + appliedDamage;
+  return {
+    changed: true,
+    appliedDamage,
+    remainingHp: part.hp,
+    damageRatio: 1 - part.hp / part.initialHp,
+    shouldDestroy: part.hp <= 0
+  };
+}
+
 function material(color, extra = {}) {
   return new THREE.MeshStandardMaterial({
     color,
@@ -340,6 +361,35 @@ export function buildDestructibleCastle(game) {
     paver.castShadow = false;
   }
 
+  // The foundation and approach pavers are a blast-damage-only castle part.
+  // It is intentionally excluded from direct projectile collision so a broad
+  // base collider cannot intercept shots aimed at individual towers or walls.
+  const foundationPart = {
+    group: foundation,
+    body: foundation.children.find(child => child.isMesh) || null,
+    mat: foundationStone,
+    type: 'stone',
+    kind: 'castle',
+    castlePartId: 'foundation',
+    baseColor: '#9e9888',
+    height: .42,
+    hp: 8.5,
+    initialHp: 8.5,
+    radius: 8.8,
+    velocity: new THREE.Vector2(),
+    spin: 0,
+    burning: null,
+    burnVisuals: [],
+    destroyed: false,
+    collisionEntries: [],
+    projectileCollision: false,
+    physicsBounds: { minX: -12, maxX: 12, minZ: -122, maxZ: -102 },
+    fragmentSpanX: 17.2,
+    fragmentSpanZ: 14.15
+  };
+  game.props.push(foundationPart);
+  game.castleParts.push(foundationPart);
+
   for (const layout of CASTLE_PART_LAYOUT) {
     if (layout.role === 'tower') buildTower(game, layout, baseY);
     else if (layout.role === 'front-wall' || layout.role === 'side-wall' || layout.role === 'rear-wall') {
@@ -350,7 +400,9 @@ export function buildDestructibleCastle(game) {
 
   return {
     foundation,
-    parts: game.castleParts,
+    foundationPart,
+    parts: [...game.castleParts],
+    sections: game.castleParts.filter(part => part !== foundationPart),
     center: { x: centerX, y: baseY, z: centerZ },
     width: 17.45,
     depth: 14.35

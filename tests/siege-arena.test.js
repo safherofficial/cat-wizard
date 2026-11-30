@@ -33,33 +33,33 @@ test('the siege scene creates armies and defense assets but no replacement map g
   assert.deepEqual(generatedMapMeshNames, []);
 });
 
-test('the existing battlefield still deploys 160 allies against 3,000 red defenders', () => {
+test('the battlefield deploys 160 allies against 250 red defenders in three role battalions', () => {
   const { game, arena } = createArena();
 
   assert.equal(arena.attackers.length, 160);
-  assert.equal(arena.defenders.length, 3_000);
+  assert.equal(arena.defenders.length, 250);
   assert.equal(arena.defenders.length, SIEGE_RULES.initialDefenders);
   assert.equal(arena.defenseAssets.length, 4);
   assert.equal(arena.counts.attackers, 160);
-  assert.equal(arena.counts.defenders, 3_000);
+  assert.equal(arena.counts.defenders, 250);
   assert.equal(arena.counts.defenseValue, SIEGE_RULES.initialDefenseValue);
-  assert.equal(arena.defenders.filter(unit => unit.role === 'infantry').length, 1_000);
-  assert.equal(arena.defenders.filter(unit => unit.role === 'spearman').length, 1_000);
-  assert.equal(arena.defenders.filter(unit => unit.role === 'archer').length, 1_000);
-  assert.equal(arena.defenders.length / arena.attackers.length, 18.75);
+  assert.equal(arena.defenders.filter(unit => unit.role === 'infantry').length, 84);
+  assert.equal(arena.defenders.filter(unit => unit.role === 'spearman').length, 83);
+  assert.equal(arena.defenders.filter(unit => unit.role === 'archer').length, 83);
+  assert.equal(arena.defenders.length / arena.attackers.length, 1.5625);
 
   const redFallbackBodies = game.siege.fallbackCrowd.getObjectByName('SiegeFallbackBodiesRed');
   const blueFallbackBodies = game.siege.fallbackCrowd.getObjectByName('SiegeFallbackBodiesBlue');
   assert.ok(redFallbackBodies?.isInstancedMesh);
   assert.ok(blueFallbackBodies?.isInstancedMesh);
-  assert.equal(redFallbackBodies.count, 3_000);
+  assert.equal(redFallbackBodies.count, 250);
   assert.equal(blueFallbackBodies.count, 160);
   assert.ok([...arena.attackers, ...arena.defenders].every(unit => unit.group.children.length === 0),
     'soldiers remain lightweight logical transforms until the detailed GLB is loaded');
 
   assert.equal(game.siege.attackers, arena.attackers);
   assert.equal(game.siege.defenders, arena.defenders);
-  assert.equal(game.siege.units.length, 3_160);
+  assert.equal(game.siege.units.length, 410);
   assert.equal(game.siege.defenseAssets, arena.defenseAssets);
   assert.ok([...arena.attackers, ...arena.defenders].every(unit => unit.group.position.y === 0),
     'the map loader, not a generated terrain function, supplies ground height');
@@ -87,10 +87,10 @@ test('the established tactical formation remains ordered from allies to defender
   assert.ok(alliedLineZ > enemyLineZ);
   assert.ok(enemyLineZ > arena.castleAnchor.z);
   assert.ok(enemyFrontZ > arena.castleAnchor.z);
-  assert.ok(enemyFrontZ - arena.castleAnchor.z >= 20);
-  assert.ok(enemyFrontZ - arena.castleAnchor.z <= 30);
-  assert.ok(alliedLineZ - enemyFrontZ >= 25);
-  assert.ok(alliedLineZ - enemyFrontZ <= 35);
+  assert.ok(enemyFrontZ - arena.castleAnchor.z >= 11);
+  assert.ok(enemyFrontZ - arena.castleAnchor.z <= 13);
+  assert.ok(alliedLineZ - enemyFrontZ >= 40);
+  assert.ok(alliedLineZ - enemyFrontZ <= 48);
   assert.ok(arena.overlook.z > alliedLineZ);
   assert.ok(arena.attackers.every(unit => unit.alive && unit.group.parent === arena.attackers[0].group.parent));
   assert.ok(arena.defenders.every(unit => unit.alive && unit.group.parent === arena.defenders[0].group.parent));
