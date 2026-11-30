@@ -477,6 +477,165 @@ export function findBestSiegePlacement(surface, {
   return best;
 }
 
+export const HILLS_WIZARD_VANTAGE_SEARCH = Object.freeze({
+  radiusX: 80,
+  radiusZ: 40,
+  step: 5,
+  minElevation: 22,
+  maxSlope: .55,
+  minDistance: 45,
+  maxDistance: 150,
+  minViewPitch: -42,
+  maxViewPitch: -10,
+  minLineClearance: 1.15,
+  lineSamples: 20,
+  exactCandidates: 14
+});
+
+/**
+ * Find a natural point from which the actual battlefield is visible.
+ *
+ * The previous fixed player offset could land on the wrong side of a ridge:
+ * high elevation alone is not useful when the original GLB blocks the view.
+ * This searches a compact area around the intended overlook, first using the
+ * navigation heightfield, then validating the best candidates against exact
+ * vertical ray hits on the original GLB triangles.
+ */
+export function findBestHillsWizardVantage(surface, placement, {
+  eyeHeight = HILLS_WIZARD_EYE_HEIGHT,
+  search = HILLS_WIZARD_VANTAGE_SEARCH
+} = {}) {
+  if (!surface?.sampleHeightAt || !surface?.getSlopeAt || !surface?.bounds ||
+      !placement?.player || !placement?.offset) {
+    throw new TypeError('A fitted Hills terrain surface and siege placement are required for wizard vantage selection.');
+  }
+
+  const battlefieldMean = (
+    (Number.isFinite(placement.allyMeanHeight) ? placement.allyMeanHeight : placement.player.y) +
+    (Number.isFinite(placement.enemyMeanHeight) ? placement.enemyMeanHeight : placement.player.y)
+  ) * .5;
+  const target = {
+    x: placement.offset.x,
+    y: battlefieldMean + HILLS_BATTLE_CAMERA.targetHeightOffset,
+    z: placement.offset.z + HILLS_BATTLE_CAMERA.targetLocalZ
+  };
+  const origin = placement.player;
+  const minX = Math.max(surface.bounds.minX + 8, origin.x - search.radiusX);
+  const maxX = Math.min(surface.bounds.maxX - 8, origin.x + search.radiusX);
+  const minZ = Math.max(surface.bounds.minZ + 8, origin.z - search.radiusZ);
+  const maxZ = Math.min(surface.bounds.maxZ - 8, origin.z + search.radiusZ);
+  const candidates = [];
+
+  for (let z = Math.ceil(minZ / search.step) * search.step; z <= maxZ; z += search.step) {
+    for (let x = Math.ceil(minX / search.step) * search.step; x <= maxX; x += search.step) {
+      const height = surface.sampleHeightAt(x, z);
+      if (!Number.isFinite(height)) continue;
+
+      const slope = surface.getSlopeAt(x, z, 3);
+      if (!Number.isFinite(slope) || slope > search.maxSlope) continue;
+
+      const elevation = height - battlefieldMean;
+      if (elevation < search.minElevation) continue;
+
+      const dx = target.x - x;
+      const dz = target.z - z;
+      const distance = Math.hypot(dx, dz);
+      if (distance < search.minDistance || distance > search.maxDistance) continue;
+
+      const viewPitch = Math.atan2(target.y - (height + eyeHeight), distance);
+      const viewPitchDegrees = THREE.MathUtils.radToDeg(viewPitch);
+      if (viewPitchDegrees < search.minViewPitch || viewPitchDegrees > search.maxViewPitch) continue;
+
+      // Quick line-of-sight rejection using the sampled source-triangle grid.
+      const eyeY = height + eyeHeight;
+      let minClearance = Infinity;
+      let blocked = false;
+      for (let index = 1; index <= search.lineSamples; index++) {
+        const t = index / (search.lineSamples + 1);
+        const xAt = x + dx * t;
+        const zAt = z + dz * t;
+        const ground = surface.sampleHeightAt(xAt, zAt);
+        if (!Number.isFinite(ground)) {
+          blocked = true;
+          break;
+        }
+        const sightlineY = eyeY * (1 - t) + target.y * t;
+        const clearance = sightlineY - ground;
+        minClearance = Math.min(minClearance, clearance);
+        if (clearance < search.minLineClearance) {
+          blocked = true;
+          break;
+        }
+      }
+      if (blocked) continue;
+
+      const distanceFromStart = Math.hypot(x - origin.x, z - origin.z);
+      const score =
+        elevation * .9 -
+        slope * 18 +
+        Math.min(minClearance, 8) * 1.3 -
+        distanceFromStart * .02 -
+        distance * .003;
+
+      candidates.push({
+        x, z, height, elevation, slope, distance,
+        viewPitch, minClearance, distanceFromStart, score
+      });
+    }
+  }
+
+  candidates.sort((a, b) => b.score - a.score);
+
+  // The heightfield is only a navigation structure. Confirm the final
+  // camera corridor and the mage's footing on exact triangles before use.
+  for (const candidate of candidates.slice(0, search.exactCandidates)) {
+    const exactHeight = surface.getExactHeightAt
+      ? surface.getExactHeightAt(candidate.x, candidate.z)
+      : candidate.height;
+    if (!Number.isFinite(exactHeight)) continue;
+
+    const eyeY = exactHeight + eyeHeight;
+    let minExactClearance = Infinity;
+    let clear = true;
+    for (let index = 1; index <= search.lineSamples; index++) {
+      const t = index / (search.lineSamples + 1);
+      const xAt = candidate.x + (target.x - candidate.x) * t;
+      const zAt = candidate.z + (target.z - candidate.z) * t;
+      const ground = surface.getExactHeightAt
+        ? surface.getExactHeightAt(xAt, zAt)
+        : surface.sampleHeightAt(xAt, zAt);
+      if (!Number.isFinite(ground)) {
+        clear = false;
+        break;
+      }
+      const sightlineY = eyeY * (1 - t) + target.y * t;
+      const clearance = sightlineY - ground;
+      minExactClearance = Math.min(minExactClearance, clearance);
+      if (clearance < search.minLineClearance) {
+        clear = false;
+        break;
+      }
+    }
+    if (!clear) continue;
+
+    return {
+      x: candidate.x,
+      y: exactHeight,
+      z: candidate.z,
+      elevationAboveBattlefield: exactHeight - battlefieldMean,
+      averageSlope: candidate.slope,
+      horizontalDistanceToBattlefield: candidate.distance,
+      viewPitch: Math.atan2(target.y - eyeY, candidate.distance),
+      lineOfSightClearance: minExactClearance,
+      distanceFromPreviousStart: candidate.distanceFromStart,
+      score: candidate.score,
+      target
+    };
+  }
+
+  throw new Error('The Hills landscape has no nearby elevated point with a clear view of the battlefield. The wizard cannot be safely placed.');
+}
+
 /**
  * Frame the full allied/enemy formation from the natural overlook instead of
  * aiming only at the enemy centre. The pitch is derived from the real terrain
