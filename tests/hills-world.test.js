@@ -181,6 +181,16 @@ test('the real Hills GLB produces a walkable surface and a valid mage/battlefiel
   const fitted = fitHillsWorldAsset(source);
   const surface = buildHillsWorldSurface(fitted.root);
   const placement = findBestSiegePlacement(surface);
+  console.log('THE_HILLS_SIEGE_PLACEMENT ' + JSON.stringify({
+    mapCoverage: surface.coverage,
+    sampledTriangles: surface.triangleCount,
+    offset: placement.offset,
+    wizardStart: placement.player,
+    elevationAboveBattlefield: placement.elevation,
+    averageFormationSlope: placement.averageSlope,
+    lineOfSightPenalty: placement.obstructionPenalty,
+    score: placement.score
+  }));
 
   assert.ok(surface.coverage > .5, 'the imported terrain should cover most of its map footprint');
   assert.ok(surface.triangleCount > 1_000, 'the surface should be sampled from real GLB triangles');
