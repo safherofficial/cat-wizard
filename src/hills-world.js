@@ -525,9 +525,13 @@ export function findBestHillsWizardVantage(surface, placement, {
   const minZ = Math.max(surface.bounds.minZ + 8, origin.z - search.radiusZ);
   const maxZ = Math.min(surface.bounds.maxZ - 8, origin.z + search.radiusZ);
   const candidates = [];
+  // Keep the search grid anchored to the previous spawn point; aligning it to
+  // world zero can skip the exact ridge gaps that the camera needs to inspect.
+  const firstX = origin.x + Math.ceil((minX - origin.x) / search.step) * search.step;
+  const firstZ = origin.z + Math.ceil((minZ - origin.z) / search.step) * search.step;
 
-  for (let z = Math.ceil(minZ / search.step) * search.step; z <= maxZ; z += search.step) {
-    for (let x = Math.ceil(minX / search.step) * search.step; x <= maxX; x += search.step) {
+  for (let z = firstZ; z <= maxZ; z += search.step) {
+    for (let x = firstX; x <= maxX; x += search.step) {
       const height = surface.sampleHeightAt(x, z);
       if (!Number.isFinite(height)) continue;
 
