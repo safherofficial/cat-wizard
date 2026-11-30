@@ -489,7 +489,7 @@ export const HILLS_WIZARD_VANTAGE_SEARCH = Object.freeze({
   maxViewPitch: -10,
   minLineClearance: 2.0,
   lineSamples: 20,
-  exactCandidates: 24
+  exactCandidates: 100
 });
 
 /**
