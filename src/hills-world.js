@@ -9,15 +9,13 @@ export const HILLS_WORLD_TARGET = Object.freeze({
   height: 88
 });
 
-function finitePositive(value) {
-  return Number.isFinite(value) && value > 1e-5;
-}
+const SURFACE_GRID_STEP = 2.5;
+const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+const finitePositive = value => Number.isFinite(value) && value > 1e-5;
 
 /**
- * Fits the supplied landscape scene to the existing siege-map footprint.
- * The underlying procedural heightfield remains authoritative for gameplay
- * movement and collision until the imported terrain has been visually
- * validated against every formation and battlefield landmark.
+ * Fit the supplied world asset to the established metric battle footprint.
+ * This only transforms the original GLB; it never creates replacement ground.
  */
 export function fitHillsWorldAsset(source, target = HILLS_WORLD_TARGET) {
   if (!source?.isObject3D) {
@@ -26,9 +24,7 @@ export function fitHillsWorldAsset(source, target = HILLS_WORLD_TARGET) {
 
   source.updateWorldMatrix(true, true);
   const sourceBounds = new THREE.Box3().setFromObject(source);
-  if (sourceBounds.isEmpty()) {
-    throw new Error('The hills world asset contains no measurable geometry.');
-  }
+  if (sourceBounds.isEmpty()) throw new Error('The hills world asset contains no measurable geometry.');
 
   const size = sourceBounds.getSize(new THREE.Vector3());
   if (!finitePositive(size.x) || !finitePositive(size.z)) {
@@ -38,25 +34,22 @@ export function fitHillsWorldAsset(source, target = HILLS_WORLD_TARGET) {
   const width = target.maxX - target.minX;
   const depth = target.maxZ - target.minZ;
   const height = target.height;
-  if (!finitePositive(width) || !finitePositive(depth) || !finitePositive(height)) {
+  if (![width, depth, height].every(finitePositive)) {
     throw new RangeError('The hills world target bounds are invalid.');
   }
 
-  const sourceCenter = sourceBounds.getCenter(new THREE.Vector3());
+  const center = sourceBounds.getCenter(new THREE.Vector3());
   const scaleX = width / size.x;
   const scaleZ = depth / size.z;
   const scaleY = finitePositive(size.y) ? height / size.y : Math.min(scaleX, scaleZ);
-  const centerX = (target.minX + target.maxX) * 0.5;
-  const centerZ = (target.minZ + target.maxZ) * 0.5;
-
   const root = new THREE.Group();
-  root.name = 'HillsWorldMapAndBattlefield';
+  root.name = 'TheHills_OnlyWorldMap';
   root.add(source);
   root.scale.set(scaleX, scaleY, scaleZ);
   root.position.set(
-    centerX - sourceCenter.x * scaleX,
+    (target.minX + target.maxX) * .5 - center.x * scaleX,
     target.baseY - sourceBounds.min.y * scaleY,
-    centerZ - sourceCenter.z * scaleZ
+    (target.minZ + target.maxZ) * .5 - center.z * scaleZ
   );
 
   root.traverse(node => {
@@ -67,7 +60,7 @@ export function fitHillsWorldAsset(source, target = HILLS_WORLD_TARGET) {
     node.userData.hillsWorldStatic = true;
   });
   root.userData.worldAsset = 'new-character/the_hills.glb';
-  root.userData.worldRole = 'map-and-battlefield-landscape';
+  root.userData.worldRole = 'only-map-and-battlefield-landscape';
   root.updateMatrixWorld(true);
 
   return {
@@ -82,6 +75,371 @@ export function fitHillsWorldAsset(source, target = HILLS_WORLD_TARGET) {
       }
     }
   };
+}
+
+function worldBoundsForMesh(mesh) {
+  mesh.geometry.computeBoundingBox();
+  const bounds = new THREE.Box3().setFromObject(mesh);
+  const size = bounds.getSize(new THREE.Vector3());
+  return { mesh, bounds, size, area: size.x * size.z };
+}
+
+function worldVertex(position, index, matrix, target) {
+  return target.fromBufferAttribute(position, index).applyMatrix4(matrix);
+}
+
+function rasterizeTriangle(heights, columns, rows, bounds, step, a, b, c) {
+  const abx = b.x - a.x;
+  const abz = b.z - a.z;
+  const acx = c.x - a.x;
+  const acz = c.z - a.z;
+  const normalY = abz * acx - abx * acz;
+  const normalX = (b.y - a.y) * acz - abz * (c.y - a.y);
+  const normalZ = abx * (c.y - a.y) - (b.y - a.y) * acx;
+  const normalLength = Math.hypot(normalX, normalY, normalZ);
+
+  // Exclude cliff walls and vertical props from the walkable surface.
+  if (normalLength < 1e-8 || Math.abs(normalY) / normalLength < .055) return;
+
+  const denominator = (b.z - c.z) * (a.x - c.x) +
+    (c.x - b.x) * (a.z - c.z);
+  if (Math.abs(denominator) < 1e-8) return;
+
+  const minX = Math.min(a.x, b.x, c.x);
+  const maxX = Math.max(a.x, b.x, c.x);
+  const minZ = Math.min(a.z, b.z, c.z);
+  const maxZ = Math.max(a.z, b.z, c.z);
+  const columnMin = clamp(Math.ceil((minX - bounds.minX) / step - 1e-7), 0, columns - 1);
+  const columnMax = clamp(Math.floor((maxX - bounds.minX) / step + 1e-7), 0, columns - 1);
+  const rowMin = clamp(Math.ceil((minZ - bounds.minZ) / step - 1e-7), 0, rows - 1);
+  const rowMax = clamp(Math.floor((maxZ - bounds.minZ) / step + 1e-7), 0, rows - 1);
+  if (columnMin > columnMax || rowMin > rowMax) return;
+
+  for (let row = rowMin; row <= rowMax; row++) {
+    const z = bounds.minZ + row * step;
+    for (let column = columnMin; column <= columnMax; column++) {
+      const x = bounds.minX + column * step;
+      const weightA = (
+        (b.z - c.z) * (x - c.x) +
+        (c.x - b.x) * (z - c.z)
+      ) / denominator;
+      const weightB = (
+        (c.z - a.z) * (x - c.x) +
+        (a.x - c.x) * (z - c.z)
+      ) / denominator;
+      const weightC = 1 - weightA - weightB;
+      if (weightA < -1e-5 || weightB < -1e-5 || weightC < -1e-5) continue;
+
+      const y = weightA * a.y + weightB * b.y + weightC * c.y;
+      const index = row * columns + column;
+      // The upper walkable face wins when a GLB contains overlapping terrain.
+      if (!Number.isFinite(heights[index]) || y > heights[index]) heights[index] = y;
+    }
+  }
+}
+
+/**
+ * Read a walkable heightfield from the original GLB triangles. It is a compact
+ * gameplay query structure only: the rendered ground remains the GLB meshes.
+ */
+export function buildHillsWorldSurface(root, target = HILLS_WORLD_TARGET, step = SURFACE_GRID_STEP) {
+  if (!root?.isObject3D) throw new TypeError('A fitted hills-world Object3D is required.');
+  if (!finitePositive(step)) throw new RangeError('The hills surface grid step must be positive.');
+  root.updateMatrixWorld(true);
+
+  const entries = [];
+  root.traverse(node => {
+    if (!node.isMesh || !node.geometry?.attributes?.position) return;
+    const entry = worldBoundsForMesh(node);
+    if (entry.size.x > 0 && entry.size.z > 0) entries.push(entry);
+  });
+  if (!entries.length) throw new Error('The hills GLB has no usable landscape meshes.');
+
+  const largestArea = Math.max(...entries.map(entry => entry.area));
+  // Terrain is the broad continuous geometry. Small buildings, props and
+  // decorative rocks are intentionally excluded from the walkable surface.
+  let terrainEntries = entries.filter(entry =>
+    entry.size.x >= 20 &&
+    entry.size.z >= 20 &&
+    entry.area >= Math.max(800, largestArea * .015)
+  );
+  if (!terrainEntries.length) {
+    terrainEntries = entries
+      .filter(entry => entry.area >= largestArea * .45)
+      .sort((a, b) => b.area - a.area)
+      .slice(0, 3);
+  }
+  if (!terrainEntries.length) throw new Error('The Hills GLB has no broad terrain mesh suitable for grounding troops.');
+
+  const bounds = {
+    minX: target.minX, maxX: target.maxX,
+    minZ: target.minZ, maxZ: target.maxZ
+  };
+  const columns = Math.floor((bounds.maxX - bounds.minX) / step) + 1;
+  const rows = Math.floor((bounds.maxZ - bounds.minZ) / step) + 1;
+  const heights = new Float32Array(columns * rows);
+  heights.fill(Number.NaN);
+
+  const va = new THREE.Vector3();
+  const vb = new THREE.Vector3();
+  const vc = new THREE.Vector3();
+  let triangleCount = 0;
+
+  for (const { mesh } of terrainEntries) {
+    const geometry = mesh.geometry;
+    const position = geometry.attributes.position;
+    const index = geometry.index;
+    const start = Math.max(0, geometry.drawRange.start || 0);
+    const available = index ? index.count : position.count;
+    const count = Number.isFinite(geometry.drawRange.count)
+      ? Math.min(geometry.drawRange.count, available - start)
+      : available - start;
+    const end = start + count - (count % 3);
+
+    for (let offset = start; offset < end; offset += 3) {
+      const ia = index ? index.getX(offset) : offset;
+      const ib = index ? index.getX(offset + 1) : offset + 1;
+      const ic = index ? index.getX(offset + 2) : offset + 2;
+      worldVertex(position, ia, mesh.matrixWorld, va);
+      worldVertex(position, ib, mesh.matrixWorld, vb);
+      worldVertex(position, ic, mesh.matrixWorld, vc);
+
+      if (
+        Math.max(va.x, vb.x, vc.x) < bounds.minX ||
+        Math.min(va.x, vb.x, vc.x) > bounds.maxX ||
+        Math.max(va.z, vb.z, vc.z) < bounds.minZ ||
+        Math.min(va.z, vb.z, vc.z) > bounds.maxZ
+      ) continue;
+
+      rasterizeTriangle(heights, columns, rows, bounds, step, va, vb, vc);
+      triangleCount++;
+    }
+  }
+
+  const validSamples = heights.reduce(
+    (count, value) => count + (Number.isFinite(value) ? 1 : 0), 0
+  );
+  if (!validSamples) throw new Error('No walkable ground triangles were found in the Hills GLB.');
+  const coverage = validSamples / heights.length;
+  if (coverage < .035) {
+    throw new Error('The Hills GLB walkable terrain coverage is too sparse to ground a battlefield.');
+  }
+
+  const surface = {
+    root,
+    meshes: terrainEntries.map(entry => entry.mesh),
+    bounds,
+    step,
+    columns,
+    rows,
+    heights,
+    triangleCount,
+    validSamples,
+    coverage,
+    sampleHeightAt(x, z) {
+      if (!Number.isFinite(x) || !Number.isFinite(z) ||
+          x < bounds.minX || x > bounds.maxX ||
+          z < bounds.minZ || z > bounds.maxZ) return null;
+
+      const gx = (x - bounds.minX) / step;
+      const gz = (z - bounds.minZ) / step;
+      const col0 = clamp(Math.floor(gx), 0, columns - 1);
+      const row0 = clamp(Math.floor(gz), 0, rows - 1);
+      const col1 = Math.min(columns - 1, col0 + 1);
+      const row1 = Math.min(rows - 1, row0 + 1);
+      const tx = clamp(gx - col0, 0, 1);
+      const tz = clamp(gz - row0, 0, 1);
+      const samples = [
+        heights[row0 * columns + col0],
+        heights[row0 * columns + col1],
+        heights[row1 * columns + col0],
+        heights[row1 * columns + col1]
+      ];
+      const weights = [
+        (1 - tx) * (1 - tz),
+        tx * (1 - tz),
+        (1 - tx) * tz,
+        tx * tz
+      ];
+      let sum = 0;
+      let total = 0;
+      for (let index = 0; index < samples.length; index++) {
+        if (!Number.isFinite(samples[index])) continue;
+        sum += samples[index] * weights[index];
+        total += weights[index];
+      }
+      if (total > 1e-5) return sum / total;
+
+      const nearestColumn = Math.round(gx);
+      const nearestRow = Math.round(gz);
+      for (let radius = 1; radius <= 3; radius++) {
+        let best = null;
+        let bestDistance = Infinity;
+        for (let dz = -radius; dz <= radius; dz++) {
+          for (let dx = -radius; dx <= radius; dx++) {
+            const column = nearestColumn + dx;
+            const row = nearestRow + dz;
+            if (column < 0 || column >= columns || row < 0 || row >= rows) continue;
+            const value = heights[row * columns + column];
+            if (!Number.isFinite(value)) continue;
+            const distance = dx * dx + dz * dz;
+            if (distance < bestDistance) {
+              best = value;
+              bestDistance = distance;
+            }
+          }
+        }
+        if (best !== null) return best;
+      }
+      return null;
+    },
+    getHeightAt(x, z) {
+      return this.sampleHeightAt(x, z) ?? target.baseY;
+    },
+    getSlopeAt(x, z, radius = step) {
+      const left = this.sampleHeightAt(x - radius, z);
+      const right = this.sampleHeightAt(x + radius, z);
+      const back = this.sampleHeightAt(x, z - radius);
+      const front = this.sampleHeightAt(x, z + radius);
+      if ([left, right, back, front].some(value => value === null)) return Infinity;
+      return Math.hypot(
+        (right - left) / (radius * 2),
+        (front - back) / (radius * 2)
+      );
+    }
+  };
+  return surface;
+}
+
+const SIEGE_SAMPLE_POINTS = Object.freeze({
+  allies: Object.freeze([
+    [-30, -50], [0, -50], [30, -50],
+    [-20, -59], [20, -59], [-20, -66], [20, -66]
+  ]),
+  enemies: Object.freeze([
+    [-40, -84], [-20, -84], [0, -84], [20, -84], [40, -84],
+    [-40, -102], [-20, -102], [0, -102], [20, -102], [40, -102],
+    [-40, -120], [-20, -120], [0, -120], [20, -120], [40, -120]
+  ]),
+  structures: Object.freeze([
+    [-48, -94], [48, -94], [-48, -121], [48, -121], [0, -112]
+  ])
+});
+
+/**
+ * Search the actual GLB for a flat valley, a high natural overlook and a clear
+ * view along the battlefield. All units, castle parts and the mage move as one
+ * preserved scenario, so their established tactical spacing stays unchanged.
+ */
+export function findBestSiegePlacement(surface, {
+  preferredOffset = { x: 0, z: 0 },
+  searchStep = 12
+} = {}) {
+  if (!surface?.sampleHeightAt || !surface?.bounds) {
+    throw new TypeError('A sampled Hills-world surface is required for siege placement.');
+  }
+  if (!finitePositive(searchStep)) throw new RangeError('The placement search step must be positive.');
+
+  const bounds = surface.bounds;
+  const samples = [
+    ...SIEGE_SAMPLE_POINTS.allies.map(([x, z]) => ({ x, z, faction: 'allies' })),
+    ...SIEGE_SAMPLE_POINTS.enemies.map(([x, z]) => ({ x, z, faction: 'enemies' })),
+    ...SIEGE_SAMPLE_POINTS.structures.map(([x, z]) => ({ x, z, faction: 'structures' }))
+  ];
+  const minOffsetX = Math.ceil((bounds.minX + 64) / searchStep) * searchStep;
+  const maxOffsetX = Math.floor((bounds.maxX - 64) / searchStep) * searchStep;
+  const minOffsetZ = Math.ceil((bounds.minZ + 130) / searchStep) * searchStep;
+  const maxOffsetZ = Math.floor((bounds.maxZ - 15) / searchStep) * searchStep;
+
+  let best = null;
+  for (let offsetZ = minOffsetZ; offsetZ <= maxOffsetZ; offsetZ += searchStep) {
+    for (let offsetX = minOffsetX; offsetX <= maxOffsetX; offsetX += searchStep) {
+      const values = { allies: [], enemies: [], structures: [] };
+      let valid = true;
+      for (const point of samples) {
+        const height = surface.sampleHeightAt(point.x + offsetX, point.z + offsetZ);
+        if (height === null || !Number.isFinite(height)) {
+          valid = false;
+          break;
+        }
+        values[point.faction].push({
+          x: point.x + offsetX,
+          z: point.z + offsetZ,
+          height
+        });
+      }
+      if (!valid) continue;
+
+      const playerX = 20 + offsetX;
+      const playerZ = -10 + offsetZ;
+      const playerY = surface.sampleHeightAt(playerX, playerZ);
+      if (playerY === null) continue;
+      const allyMean = values.allies.reduce((sum, point) => sum + point.height, 0) / values.allies.length;
+      const enemyMean = values.enemies.reduce((sum, point) => sum + point.height, 0) / values.enemies.length;
+      const battlefieldMean = (allyMean + enemyMean) * .5;
+
+      const slopePoints = [...values.allies, ...values.enemies];
+      let slopeTotal = 0;
+      let validSlopeCount = 0;
+      for (const point of slopePoints) {
+        const slope = surface.getSlopeAt(point.x, point.z, 3);
+        if (!Number.isFinite(slope)) {
+          valid = false;
+          break;
+        }
+        slopeTotal += slope;
+        validSlopeCount++;
+      }
+      if (!valid) continue;
+      const averageSlope = slopeTotal / Math.max(1, validSlopeCount);
+
+      let obstructionPenalty = 0;
+      for (let index = 1; index <= 10; index++) {
+        const t = index / 11;
+        const x = playerX + (offsetX - playerX) * t;
+        const z = playerZ + (offsetZ - 102 + offsetZ) * t;
+        const ground = surface.sampleHeightAt(x, z);
+        if (ground === null) {
+          valid = false;
+          break;
+        }
+        const sightlineY = (playerY + 1.62) * (1 - t) + (enemyMean + 1.5) * t;
+        obstructionPenalty += Math.max(0, 1 - (sightlineY - ground));
+      }
+      if (!valid) continue;
+
+      const elevation = playerY - battlefieldMean;
+      const distancePenalty = Math.hypot(
+        offsetX - preferredOffset.x,
+        offsetZ - preferredOffset.z
+      ) * .004;
+      const score = elevation * 1.35 -
+        averageSlope * 34 -
+        obstructionPenalty * 12 -
+        distancePenalty;
+
+      if (!best || score > best.score) {
+        best = {
+          offset: { x: offsetX, z: offsetZ },
+          player: { x: playerX, y: playerY, z: playerZ },
+          allyMeanHeight: allyMean,
+          enemyMeanHeight: enemyMean,
+          elevation,
+          averageSlope,
+          obstructionPenalty,
+          score
+        };
+      }
+    }
+  }
+
+  if (!best) {
+    throw new Error('The Hills GLB does not contain a continuous, walkable valley with an elevated overlook for the siege.');
+  }
+  if (best.elevation < 1.25) {
+    throw new Error('The Hills GLB does not provide a natural overlook sufficiently above the battlefield.');
+  }
+  return best;
 }
 
 export function mountHillsWorldAsset(scene, source, target = HILLS_WORLD_TARGET) {
