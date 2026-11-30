@@ -10,6 +10,12 @@ export const HILLS_WORLD_TARGET = Object.freeze({
 });
 
 const SURFACE_GRID_STEP = 2.5;
+export const HILLS_WIZARD_EYE_HEIGHT = 1.9;
+export const HILLS_BATTLE_CAMERA = Object.freeze({
+  fov: 78,
+  targetLocalZ: -76,
+  targetHeightOffset: 1.35
+});
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const finitePositive = value => Number.isFinite(value) && value > 1e-5;
 
@@ -171,6 +177,23 @@ export function buildHillsWorldSurface(root, target = HILLS_WORLD_TARGET, step =
   }
   if (!terrainEntries.length) throw new Error('The Hills GLB has no broad terrain mesh suitable for grounding troops.');
 
+  // A non-rendered, double-sided copy lets gameplay query the exact original
+  // GLB triangles. This prevents a camera or foot from dipping below a steep
+  // ridge because of the coarser navigation heightfield interpolation.
+  const exactQueryMaterial = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+  const exactQueryMeshes = terrainEntries.map(({ mesh }) => {
+    const queryMesh = new THREE.Mesh(mesh.geometry, exactQueryMaterial);
+    queryMesh.matrixAutoUpdate = false;
+    queryMesh.matrix.copy(mesh.matrixWorld);
+    queryMesh.matrixWorld.copy(mesh.matrixWorld);
+    queryMesh.matrixWorldNeedsUpdate = false;
+    return queryMesh;
+  });
+  const exactRaycaster = new THREE.Raycaster();
+  const exactRayHits = [];
+  const exactRayOriginHeight = target.baseY + target.height + 100;
+  const exactRayDistance = target.height + 220;
+
   const bounds = {
     minX: target.minX, maxX: target.maxX,
     minZ: target.minZ, maxZ: target.maxZ
@@ -292,6 +315,18 @@ export function buildHillsWorldSurface(root, target = HILLS_WORLD_TARGET, step =
         if (best !== null) return best;
       }
       return null;
+    },
+    getExactHeightAt(x, z) {
+      if (!Number.isFinite(x) || !Number.isFinite(z) ||
+          x < bounds.minX || x > bounds.maxX ||
+          z < bounds.minZ || z > bounds.maxZ) return null;
+      exactRaycaster.ray.origin.set(x, exactRayOriginHeight, z);
+      exactRaycaster.ray.direction.set(0, -1, 0);
+      exactRaycaster.near = 0;
+      exactRaycaster.far = exactRayDistance;
+      exactRayHits.length = 0;
+      exactRaycaster.intersectObjects(exactQueryMeshes, false, exactRayHits);
+      return exactRayHits[0]?.point?.y ?? null;
     },
     getHeightAt(x, z) {
       return this.sampleHeightAt(x, z) ?? target.baseY;
@@ -440,6 +475,48 @@ export function findBestSiegePlacement(surface, {
     throw new Error('The Hills GLB does not provide a natural overlook sufficiently above the battlefield.');
   }
   return best;
+}
+
+/**
+ * Frame the full allied/enemy formation from the natural overlook instead of
+ * aiming only at the enemy centre. The pitch is derived from the real terrain
+ * height difference, so the valley remains in view on different map layouts.
+ */
+export function findHillsBattleCamera(placement, {
+  eyeHeight = HILLS_WIZARD_EYE_HEIGHT
+} = {}) {
+  if (!placement?.player || !placement?.offset) {
+    throw new TypeError('A valid Hills-world siege placement is required for camera framing.');
+  }
+
+  const target = {
+    x: placement.offset.x,
+    y: (
+      (Number.isFinite(placement.allyMeanHeight) ? placement.allyMeanHeight : placement.player.y) +
+      (Number.isFinite(placement.enemyMeanHeight) ? placement.enemyMeanHeight : placement.player.y)
+    ) * .5 + HILLS_BATTLE_CAMERA.targetHeightOffset,
+    z: placement.offset.z + HILLS_BATTLE_CAMERA.targetLocalZ
+  };
+  const dx = target.x - placement.player.x;
+  const dz = target.z - placement.player.z;
+  const horizontalDistance = Math.max(1, Math.hypot(dx, dz));
+  const eyeY = placement.player.y + eyeHeight;
+  const viewPitch = Math.atan2(target.y - eyeY, horizontalDistance);
+  const neutralPitch = Math.atan2(6.05, 10.25);
+  const cameraPitch = clamp(
+    neutralPitch - viewPitch - .085,
+    0,
+    THREE.MathUtils.degToRad(66)
+  );
+
+  return {
+    yaw: Math.atan2(-dx, -dz),
+    cameraPitch,
+    viewPitch,
+    eyeHeight,
+    horizontalDistance,
+    target
+  };
 }
 
 export function mountHillsWorldAsset(scene, source, target = HILLS_WORLD_TARGET) {

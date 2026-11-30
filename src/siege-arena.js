@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { SIEGE_RULES } from './siege-rules.js';
 import { buildFallbackSiegeCrowd } from './siege-soldiers.js';
 
-export const SIEGE_CAMERA_FOV = 68;
-export const SIEGE_CAMERA_PITCH = 0.94;
+export const SIEGE_CAMERA_FOV = 78;
+export const SIEGE_CAMERA_PITCH = 1.05;
 export const SIEGE_CAMERA_YAW = 0.232;
 export const SIEGE_PLAYER_START = Object.freeze({ x: 20, z: -10 });
 export const SIEGE_PLAYER_MOVEMENT_RADIUS = 4.2;

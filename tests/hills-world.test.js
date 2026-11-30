@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import {
   buildHillsWorldSurface,
   findBestSiegePlacement,
+  findHillsBattleCamera,
   fitHillsWorldAsset,
   HILLS_WORLD_TARGET,
   mountHillsWorldAsset
@@ -202,6 +203,18 @@ test('the real Hills GLB produces a walkable surface and a valid mage/battlefiel
   assert.ok(placement.player.x <= HILLS_WORLD_TARGET.maxX);
   assert.ok(placement.player.z >= HILLS_WORLD_TARGET.minZ);
   assert.ok(placement.player.z <= HILLS_WORLD_TARGET.maxZ);
+
+  const exactMageGround = surface.getExactHeightAt(placement.player.x, placement.player.z);
+  assert.ok(Number.isFinite(exactMageGround), 'the mage must be grounded against an exact source triangle');
+  const camera = findHillsBattleCamera({
+    ...placement,
+    player: { ...placement.player, y: exactMageGround }
+  });
+  assert.ok(camera.viewPitch < THREE.MathUtils.degToRad(-30), 'the camera must look down across the valley, not over the battle');
+  assert.ok(camera.viewPitch > THREE.MathUtils.degToRad(-42), 'the view must retain enough forward horizon to read the formations');
+  assert.equal(camera.target.x, placement.offset.x);
+  assert.equal(camera.target.z, placement.offset.z - 76);
+  assert.ok(camera.horizontalDistance > 50);
 });
 
 test('the supplied landscape is fitted to the intended map and battlefield footprint', () => {
@@ -240,6 +253,7 @@ test('the Hills surface samples walkable height and slope from source mesh trian
 
   const surface = buildHillsWorldSurface(root, target, 1);
   closeTo(surface.getHeightAt(5, 5), .75, .015);
+  closeTo(surface.getExactHeightAt(5, 5), .75, .015);
   closeTo(surface.getSlopeAt(5, 5, 1), Math.hypot(.1, .05), .02);
   assert.equal(surface.meshes.length, 1);
   assert.ok(surface.coverage > .98);
