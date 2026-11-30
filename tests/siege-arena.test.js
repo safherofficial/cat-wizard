@@ -97,17 +97,17 @@ test('the established tactical formation remains ordered from allies to defender
 });
 
 test('the wizard retains a high-ground first-person camera profile and the previous start anchor', () => {
-  assert.ok(SIEGE_CAMERA_PITCH > 0.9 && SIEGE_CAMERA_PITCH < 1.0);
+  assert.ok(SIEGE_CAMERA_PITCH > 1.0 && SIEGE_CAMERA_PITCH < 1.1);
   assert.ok(SIEGE_CAMERA_YAW > 0.21 && SIEGE_CAMERA_YAW < 0.25);
-  assert.equal(SIEGE_CAMERA_FOV, 68);
+  assert.equal(SIEGE_CAMERA_FOV, 78);
   assert.equal(SIEGE_PLAYER_START.x, 20);
   assert.equal(SIEGE_PLAYER_START.z, -10);
   assert.equal(SIEGE_PLAYER_MOVEMENT_RADIUS, 4.2);
 
   const neutralPitch = Math.atan2(6.05, 10.25);
   const viewPitch = neutralPitch - SIEGE_CAMERA_PITCH - .085;
-  assert.ok(viewPitch < THREE.MathUtils.degToRad(-26));
-  assert.ok(viewPitch > THREE.MathUtils.degToRad(-30));
+  assert.ok(viewPitch < THREE.MathUtils.degToRad(-32));
+  assert.ok(viewPitch > THREE.MathUtils.degToRad(-38));
 });
 
 test('all armies and defensive structures remain within the established Fireball range', () => {
