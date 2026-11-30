@@ -41,7 +41,7 @@ test('the battlefield deploys 160 allies against 250 red defenders in three role
   assert.equal(arena.defenders.length, SIEGE_RULES.initialDefenders);
   assert.equal(arena.defenseAssets.length, 4);
   assert.equal(arena.counts.attackers, 160);
-  assert.equal(arena.counts.defenders, 3_000);
+  assert.equal(arena.counts.defenders, 250);
   assert.equal(arena.counts.defenseValue, SIEGE_RULES.initialDefenseValue);
   assert.equal(arena.defenders.filter(unit => unit.role === 'infantry').length, 84);
   assert.equal(arena.defenders.filter(unit => unit.role === 'spearman').length, 83);
