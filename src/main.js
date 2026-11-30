@@ -25,6 +25,7 @@ import { createSiegeRagdoll, stepSiegeRagdoll } from './siege-ragdoll.js';
 import { createSiegeSoldierFragments } from './siege-dismember.js';
 import { WorldStreamer, WORLD_RADIUS_METERS } from './world-stream.js';
 import { mountHillsWorldAsset } from './hills-world.js';
+import { fitFirstPersonGearModel } from './first-person-gear.js';
 import { buildDestructibleCastle } from './castle.js';
 import './style.css';
 
@@ -33,6 +34,8 @@ const MAX_DETAILED_FIREBALL_CASUALTIES = 8;
 const MAIN_CHARACTER_MODEL_URL = `${import.meta.env.BASE_URL}assets/new-character.glb`;
 const SIEGE_SOLDIER_MODEL_URL = `${import.meta.env.BASE_URL}assets/soldier-rigged.glb`;
 const HILLS_WORLD_MODEL_URL = `${import.meta.env.BASE_URL}assets/the_hills.glb`;
+const STAFF_MODEL_URL = `${import.meta.env.BASE_URL}assets/golden_daim_staff.glb`;
+const SPELLBOOK_MODEL_URL = `${import.meta.env.BASE_URL}assets/the_paladins_big_book_of_spells.glb`;
 const rand = (a,b) => a + Math.random() * (b-a);
 const dist = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
 
@@ -314,21 +317,14 @@ class FrogWizardGame {
     this.camera.add(rig);
     this.firstPersonRig = rig;
 
-    const wood = new THREE.MeshStandardMaterial({ color: '#765039', roughness: .78 });
-    const woodLight = new THREE.MeshStandardMaterial({ color: '#b17b4b', roughness: .62 });
-    const gold = new THREE.MeshStandardMaterial({ color: '#d9ad61', metalness: .72, roughness: .3 });
-    const crystal = new THREE.MeshStandardMaterial({
-      color: '#ffb05c', emissive: '#e65b1c', emissiveIntensity: 1.15,
-      roughness: .22, metalness: .12
-    });
-    const leather = new THREE.MeshStandardMaterial({ color: '#493b34', roughness: .86 });
-    const page = new THREE.MeshStandardMaterial({ color: '#f0dfb8', roughness: .94, side: THREE.DoubleSide });
-    const ink = new THREE.MeshBasicMaterial({ color: '#a66f42' });
+    // Keep the new models secondary to the battlefield, matching the old HUD
+    // framing while leaving their source geometry and textures untouched.
+    rig.scale.setScalar(0.62);
+    this.firstPersonGearScale = rig.scale.x;
 
-    // Staff held in the lower-right of the view; its crystal is the launch point.
     const staff = new THREE.Group();
-    staff.position.set(.78, -1.45, -1.5);
-    staff.scale.setScalar(0.82);
+    staff.name = 'FirstPersonGoldenDaimStaff';
+    staff.position.set(.78, -1.96, -1.5);
     staff.rotation.z = .19;
     staff.rotation.x = -.035;
     rig.add(staff);
@@ -337,39 +333,87 @@ class FrogWizardGame {
       x: staff.position.x, y: staff.position.y, z: staff.position.z,
       rotationX: staff.rotation.x, rotationY: staff.rotation.y, rotationZ: staff.rotation.z
     };
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(.032, .052, 1.58, 10), wood);
-    shaft.position.y = .76;
-    staff.add(shaft);
-    const grip = new THREE.Mesh(new THREE.CylinderGeometry(.054, .061, .31, 10), woodLight);
-    grip.position.set(0, .34, 0);
-    staff.add(grip);
-    for (const y of [.14, .52, 1.28, 1.43]) {
-      const band = new THREE.Mesh(new THREE.TorusGeometry(y < .6 ? .055 : .045, .012, 7, 20), gold);
-      band.rotation.x = Math.PI / 2;
-      band.position.y = y;
-      staff.add(band);
-    }
-    const crown = new THREE.Group();
-    crown.position.y = 1.56;
-    staff.add(crown);
-    const orb = new THREE.Mesh(new THREE.DodecahedronGeometry(.105, 1), crystal);
-    crown.add(orb);
-    for (const rotation of [[0,0,0],[Math.PI/2,0,0],[0,Math.PI/2,0]]) {
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(.14, .012, 7, 24), gold);
-      ring.rotation.set(...rotation);
-      crown.add(ring);
-    }
-    const tipSigil = new THREE.Mesh(new THREE.OctahedronGeometry(.035), gold);
-    tipSigil.position.set(0, .19, 0);
-    crown.add(tipSigil);
 
-    // A compact flame assembly lives on the crystal and only appears while
-    // the player traces the Fireball rune or during the short release burst.
+    // The staff model is loaded asynchronously; use the calibrated launch
+    // point immediately so a cast made during download still has an origin.
+    staff.updateMatrix();
+    this.staffTipLocal = new THREE.Vector3(0, 1.8, 0)
+      .applyMatrix4(staff.matrix)
+      .multiplyScalar(rig.scale.x);
+    this.staffCharge = null;
+    this.staffTipAnchor = null;
+
+    const book = new THREE.Group();
+    book.name = 'FirstPersonPaladinsSpellbook';
+    book.position.set(-.52, -.53, -1.28);
+    book.rotation.set(-.28, .04, .1);
+    rig.add(book);
+    this.book = book;
+
+    this.firstPersonGearState = { staff: 'loading', book: 'loading' };
+    this.firstPersonGearMetrics = {};
+    this.loadFirstPersonGearAssets();
+  }
+
+  loadFirstPersonGearAssets() {
+    const loader = new GLTFLoader();
+
+    const loadAsset = (url, mount, options, assetKey, onReady) => {
+      loader.load(
+        url,
+        gltf => {
+          try {
+            const source = gltf.scene || gltf.scenes?.[0];
+            if (!source) throw new Error(assetKey + ' GLB has no usable scene.');
+            const fitted = fitFirstPersonGearModel(source, options);
+            mount.add(fitted.root);
+            this.firstPersonGearMetrics[assetKey] = fitted.metrics;
+            this.firstPersonGearState[assetKey] = 'ready';
+            onReady?.(fitted);
+          } catch (error) {
+            this.firstPersonGearState[assetKey] = 'failed';
+            console.error('The replacement ' + assetKey + ' asset could not be prepared.', error);
+          }
+        },
+        undefined,
+        error => {
+          this.firstPersonGearState[assetKey] = 'failed';
+          console.warn('The replacement ' + assetKey + ' asset could not be loaded.', error);
+        }
+      );
+    };
+
+    loadAsset(
+      STAFF_MODEL_URL,
+      this.staff,
+      { axis: 'y', targetSize: 1.8, pivot: 'bottom', name: 'GoldenDaimStaffModel' },
+      'staff',
+      fitted => {
+        this.staffModelRoot = fitted.root;
+        this.staffTipAnchor = new THREE.Group();
+        this.staffTipAnchor.name = 'GoldenDaimStaffTipAnchor';
+        this.staffTipAnchor.position.set(0, 1.8, 0);
+        this.staff.add(this.staffTipAnchor);
+        this.createFirstPersonStaffChargeFx();
+        this.updateFirstPersonStaffTip();
+      }
+    );
+
+    loadAsset(
+      SPELLBOOK_MODEL_URL,
+      this.book,
+      { axis: 'x', targetSize: .9, pivot: 'center', name: 'PaladinsBigBookOfSpellsModel' },
+      'book',
+      fitted => { this.bookModelRoot = fitted.root; }
+    );
+  }
+
+  createFirstPersonStaffChargeFx() {
+    if (!this.staffTipAnchor || this.staffCharge) return;
     const chargeGroup = new THREE.Group();
     chargeGroup.name = 'FireballStaffChargingFlame';
-    chargeGroup.position.y = .035;
     chargeGroup.visible = false;
-    crown.add(chargeGroup);
+    this.staffTipAnchor.add(chargeGroup);
 
     const chargeHalo = new THREE.Sprite(new THREE.SpriteMaterial({
       map: this.glowTexture, color: '#ff6727', transparent: true, opacity: 0,
@@ -425,69 +469,28 @@ class FrogWizardGame {
       chargeGroup.add(ember);
       embers.push(ember);
     }
+
     const chargeLight = new THREE.PointLight('#ff702b', 0, 2.8, 2);
     chargeLight.name = 'FireballStaffChargeLight';
     chargeLight.position.set(0, .12, .12);
     chargeGroup.add(chargeLight);
-    this.staffCrystalMaterial = crystal;
+
     this.staffCharge = {
       group: chargeGroup, halo: chargeHalo, outerFlame, innerFlame,
       ring: chargeRing, embers, light: chargeLight
     };
+  }
 
-    this.staffTipLocal = new THREE.Vector3(0, 1.56, 0)
-      .multiply(staff.scale)
-      .applyEuler(staff.rotation)
-      .add(staff.position);
-
-    // Open spellbook held in the lower-left, kept below the aiming area.
-    const book = new THREE.Group();
-    book.position.set(-.52, -.53, -1.28);
-    book.scale.setScalar(0.82);
-    book.rotation.set(-.28, .04, .1);
-    rig.add(book);
-    const cover = new THREE.Mesh(new THREE.BoxGeometry(.78, .54, .055), leather);
-    cover.position.z = -.055;
-    book.add(cover);
-    const backCover = new THREE.Mesh(new THREE.BoxGeometry(.8, .56, .025), gold);
-    backCover.position.z = -.088;
-    book.add(backCover);
-    const leftPage = new THREE.Mesh(new THREE.PlaneGeometry(.355, .465), page);
-    leftPage.position.set(-.18, 0, -.006);
-    leftPage.rotation.y = .12;
-    book.add(leftPage);
-    const rightPage = new THREE.Mesh(new THREE.PlaneGeometry(.355, .465), page);
-    rightPage.position.set(.18, 0, -.006);
-    rightPage.rotation.y = -.12;
-    book.add(rightPage);
-    const spine = new THREE.Mesh(new THREE.BoxGeometry(.035, .5, .075), woodLight);
-    spine.position.z = -.01;
-    book.add(spine);
-    for (const side of [-1, 1]) {
-      for (let line = 0; line < 4; line++) {
-        const rule = new THREE.Mesh(new THREE.BoxGeometry(.22 - line * .012, .006, .003), ink);
-        rule.position.set(side * .18, .105 - line * .055, .012);
-        book.add(rule);
-      }
-      const rune = new THREE.Mesh(new THREE.OctahedronGeometry(.035), gold);
-      rune.position.set(side * .18, -.145, .014);
-      book.add(rune);
-    }
-
-    rig.traverse(object => {
-      if (!object.isMesh) return;
-      object.castShadow = false;
-      object.receiveShadow = false;
-    });
-
-    // Keep the first-person gear secondary to the battlefield on the tighter lens.
-    const gearScale = 0.62;
-    rig.scale.setScalar(gearScale);
-    this.staffTipLocal.multiplyScalar(gearScale);
+  updateFirstPersonStaffTip() {
+    if (!this.staffTipAnchor || !this.camera) return;
+    this.camera.updateMatrixWorld(true);
+    this.staffTipAnchor.updateMatrixWorld(true);
+    const worldTip = this.staffTipAnchor.getWorldPosition(new THREE.Vector3());
+    this.staffTipLocal.copy(this.camera.worldToLocal(worldTip));
   }
 
   updateFirstPersonSpellCharge(realDelta) {
-    if (!this.staff || !this.staffCharge || !this.staffBasePose) return;
+    if (!this.staff || !this.staffBasePose) return;
     const dt = clamp(Number.isFinite(realDelta) ? realDelta : 0, 0, .1);
     const drawing = this.gesturePointer !== null;
     const target = drawing ? Math.max(.07, fireballGlyphChargeProgress(this.gesturePoints)) : 0;
@@ -501,26 +504,20 @@ class FrogWizardGame {
     const amplitude = (.006 + power * .015) * sway;
     const base = this.staffBasePose;
 
-    // Small hand-held movement makes the wand feel alive without disturbing aim.
+    // Subtle hand-held movement never changes the actual model's calibrated
+    // orientation or the position of the spell launch point on its tip.
     this.staff.rotation.x = base.rotationX + Math.sin(time * 1.75) * amplitude * .72;
     this.staff.rotation.y = base.rotationY + Math.cos(time * 1.42) * amplitude * .88;
     this.staff.rotation.z = base.rotationZ + Math.sin(time * 1.58 + .55) * amplitude;
     this.staff.position.x = base.x + Math.sin(time * 1.12) * amplitude * .13;
     this.staff.position.y = base.y + Math.cos(time * 1.34) * amplitude * .12;
 
-    // Keep the ballistic launch origin locked to the swaying staff crystal.
-    this.staffTipLocal.set(0, 1.56, 0)
-      .multiply(this.staff.scale)
-      .applyEuler(this.staff.rotation)
-      .add(this.staff.position)
-      .multiplyScalar(this.firstPersonRig.scale.x);
+    this.updateFirstPersonStaffTip();
 
     const fx = this.staffCharge;
+    if (!fx) return;
     fx.group.visible = active;
-    if (!active) {
-      this.staffCrystalMaterial.emissiveIntensity = 1.15;
-      return;
-    }
+    if (!active) return;
 
     const pulse = .9 + Math.sin(time * (7.5 + power * 5)) * .1;
     fx.group.scale.setScalar(.72 + power * .88);
@@ -535,7 +532,6 @@ class FrogWizardGame {
     fx.ring.material.opacity = .12 + power * .68;
     fx.ring.rotation.z = time * (1.1 + power * 3.1);
     fx.light.intensity = power * 3.4 * pulse;
-    this.staffCrystalMaterial.emissiveIntensity = 1.15 + power * 4.1;
 
     for (let index = 0; index < fx.embers.length; index++) {
       const ember = fx.embers[index];

@@ -27,6 +27,10 @@ The environment uses `new-character/the_hills.glb` as its shared map and siege-b
 
 The procedural battlefield heightfield remains the authority for movement, formations, projectile impacts and collision while the imported landscape is visually validated in the browser. If the GLB cannot be loaded, the existing procedural battlefield remains available.
 
+## First-person staff and spellbook assets
+
+The old procedural wand and book have been replaced by the supplied `golden_daim_staff.glb` and `the_paladins_big_book_of_spells.glb`. Both are served from `public/assets/`, loaded asynchronously, and normalized to the first-person hand mounts without editing their original source meshes or textures. The Fireball charge effect is attached to the new staff's measured tip, so its visual origin and projectile launch point stay aligned while the staff sways.
+
 ## Main character source and runtime asset
 
 The current protagonist is the green-robed wizard supplied in `new-character/6-Final.zip`. The FBX includes a 55-bone armature. The conversion script `tools/build-new-character.py` creates the runtime skeletal clips (Idle, Walk, Run, Cast and Hit) before exporting a self-contained glTF 2.0 binary at `public/assets/new-character.glb`.
