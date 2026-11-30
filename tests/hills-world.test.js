@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import test from 'node:test';
 import * as THREE from 'three';
 import {
+  buildHillsWorldSurface,
+  findBestSiegePlacement,
   fitHillsWorldAsset,
   HILLS_WORLD_TARGET,
   mountHillsWorldAsset
@@ -10,7 +13,48 @@ import {
 const closeTo = (actual, expected, tolerance = 1e-4) =>
   assert.ok(Math.abs(actual - expected) <= tolerance, `expected ${actual} to be close to ${expected}`);
 
-test('the hills GLB is fitted to the full siege map and battlefield footprint', () => {
+function makeSlopedLandscape(target) {
+  const segments = 10;
+  const positions = [];
+  const indices = [];
+  for (let row = 0; row <= segments; row++) {
+    for (let column = 0; column <= segments; column++) {
+      const x = target.minX + (target.maxX - target.minX) * column / segments;
+      const z = target.minZ + (target.maxZ - target.minZ) * row / segments;
+      positions.push(x, .1 * x + .05 * z, z);
+    }
+  }
+  for (let row = 0; row < segments; row++) {
+    for (let column = 0; column < segments; column++) {
+      const a = row * (segments + 1) + column;
+      const b = a + 1;
+      const c = a + segments + 1;
+      const d = c + 1;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  geometry.computeBoundingBox();
+  return new THREE.Mesh(geometry, new THREE.MeshStandardMaterial());
+}
+
+test('the repository Hills GLB is a valid glTF 2.0 binary with scene geometry', () => {
+  const buffer = fs.readFileSync('new-character/the_hills.glb');
+  assert.equal(buffer.toString('utf8', 0, 4), 'glTF');
+  assert.equal(buffer.readUInt32LE(4), 2);
+  assert.equal(buffer.readUInt32LE(8), buffer.length);
+  const jsonLength = buffer.readUInt32LE(12);
+  assert.equal(buffer.readUInt32LE(16), 0x4e4f534a);
+  const document = JSON.parse(buffer.toString('utf8', 20, 20 + jsonLength).trim());
+  assert.ok(document.scenes?.length, 'the source GLB must contain a scene');
+  assert.ok(document.meshes?.length, 'the source GLB must contain mesh geometry');
+  assert.ok(document.nodes?.length, 'the source GLB must contain scene nodes');
+});
+
+test('the supplied landscape is fitted to the intended map and battlefield footprint', () => {
   const source = new THREE.Group();
   const terrain = new THREE.Mesh(
     new THREE.BoxGeometry(120, 12, 100),
@@ -27,13 +71,86 @@ test('the hills GLB is fitted to the full siege map and battlefield footprint', 
   closeTo(bounds.max.z, HILLS_WORLD_TARGET.maxZ);
   closeTo(bounds.min.y, HILLS_WORLD_TARGET.baseY);
   closeTo(bounds.max.y, HILLS_WORLD_TARGET.baseY + HILLS_WORLD_TARGET.height);
-  assert.equal(fitted.root.name, 'HillsWorldMapAndBattlefield');
+  assert.equal(fitted.root.name, 'TheHills_OnlyWorldMap');
   assert.equal(terrain.castShadow, false);
   assert.equal(terrain.receiveShadow, true);
   assert.equal(terrain.userData.hillsWorldStatic, true);
 });
 
-test('the fitted hills asset can be mounted once into the Three.js world scene', () => {
+test('the Hills surface samples walkable height and slope from source mesh triangles', () => {
+  const target = {
+    minX: 0, maxX: 10,
+    minZ: 0, maxZ: 10,
+    baseY: 0, height: 10
+  };
+  const root = new THREE.Group();
+  const terrain = makeSlopedLandscape(target);
+  root.add(terrain);
+  root.updateMatrixWorld(true);
+
+  const surface = buildHillsWorldSurface(root, target, 1);
+  closeTo(surface.getHeightAt(5, 5), .75, .015);
+  closeTo(surface.getSlopeAt(5, 5, 1), Math.hypot(.1, .05), .02);
+  assert.equal(surface.meshes.length, 1);
+  assert.ok(surface.coverage > .98);
+  assert.ok(surface.triangleCount >= 200);
+});
+
+test('the battlefield placement solver selects a raised natural overlook above a flatter valley', () => {
+  const bounds = {
+    minX: HILLS_WORLD_TARGET.minX,
+    maxX: HILLS_WORLD_TARGET.maxX,
+    minZ: HILLS_WORLD_TARGET.minZ,
+    maxZ: HILLS_WORLD_TARGET.maxZ
+  };
+  const heightAt = (x, z) => {
+    if (x < bounds.minX || x > bounds.maxX || z < bounds.minZ || z > bounds.maxZ) return null;
+    const dx = (x - 20) / 34;
+    const dz = (z + 10) / 29;
+    return 48 * Math.exp(-.5 * (dx * dx + dz * dz));
+  };
+  const surface = {
+    bounds,
+    sampleHeightAt: heightAt,
+    getSlopeAt(x, z, radius = 3) {
+      const left = heightAt(x - radius, z);
+      const right = heightAt(x + radius, z);
+      const back = heightAt(x, z - radius);
+      const front = heightAt(x, z + radius);
+      if ([left, right, back, front].some(value => value === null)) return Infinity;
+      return Math.hypot(
+        (right - left) / (radius * 2),
+        (front - back) / (radius * 2)
+      );
+    }
+  };
+
+  const placement = findBestSiegePlacement(surface);
+  assert.ok(placement.elevation > 10);
+  assert.ok(placement.averageSlope < .25);
+  assert.ok(Number.isFinite(placement.score));
+  assert.ok(heightAt(placement.player.x, placement.player.z) > 15);
+  assert.ok(placement.offset.x >= bounds.minX + 64);
+  assert.ok(placement.offset.x <= bounds.maxX - 64);
+  assert.ok(placement.offset.z >= bounds.minZ + 130);
+  assert.ok(placement.offset.z <= bounds.maxZ - 15);
+});
+
+test('the placement solver rejects a map with no continuous, walkable battlefield', () => {
+  const surface = {
+    bounds: {
+      minX: HILLS_WORLD_TARGET.minX,
+      maxX: HILLS_WORLD_TARGET.maxX,
+      minZ: HILLS_WORLD_TARGET.minZ,
+      maxZ: HILLS_WORLD_TARGET.maxZ
+    },
+    sampleHeightAt: () => null,
+    getSlopeAt: () => Infinity
+  };
+  assert.throws(() => findBestSiegePlacement(surface), /continuous, walkable valley/);
+});
+
+test('the fitted Hills scene can be mounted once into the Three.js world scene', () => {
   const scene = new THREE.Scene();
   const source = new THREE.Mesh(
     new THREE.BoxGeometry(32, 8, 24),
@@ -42,13 +159,13 @@ test('the fitted hills asset can be mounted once into the Three.js world scene',
 
   const mounted = mountHillsWorldAsset(scene, source);
   assert.equal(mounted.root.parent, scene);
-  assert.equal(scene.getObjectByName('HillsWorldMapAndBattlefield'), mounted.root);
+  assert.equal(scene.getObjectByName('TheHills_OnlyWorldMap'), mounted.root);
   assert.ok(mounted.metrics.appliedScale.x > 0);
   assert.ok(mounted.metrics.appliedScale.y > 0);
   assert.ok(mounted.metrics.appliedScale.z > 0);
 });
 
-test('the hills fitter rejects missing or dimensionless scene geometry', () => {
+test('the Hills fitter rejects missing or dimensionless scene geometry', () => {
   assert.throws(() => fitHillsWorldAsset(null), /Object3D/);
   assert.throws(() => fitHillsWorldAsset(new THREE.Group()), /measurable geometry/);
 
