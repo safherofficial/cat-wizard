@@ -213,10 +213,6 @@ class FrogWizardGame {
       }
     }
 
-    if (this.siege?.fallbackCrowd) {
-      this.siege.fallbackCrowd.position.x += dx;
-      this.siege.fallbackCrowd.position.z += dz;
-    }
     if (this.castle?.foundation) {
       this.castle.foundation.position.x += dx;
       this.castle.foundation.position.z += dz;
@@ -245,10 +241,16 @@ class FrogWizardGame {
     const placement = findBestSiegePlacement(surface);
     this.shiftSiegeScenario(placement.offset);
     this.hillsWorldSurface = surface;
-    this.meadowTerrainMeshes = surface.meshes;
+    this.hillsTerrainMeshes = surface.meshes;
 
     const playerTarget = placement.player;
     this.siegePlayerStart = { x: playerTarget.x, z: playerTarget.z };
+    this.siegeOverlook = {
+      name: 'TheHillsNaturalOverlook',
+      x: playerTarget.x,
+      y: playerTarget.y,
+      z: playerTarget.z
+    };
     const enemyCenter = {
       x: placement.offset.x,
       z: placement.offset.z - 102
@@ -372,11 +374,17 @@ class FrogWizardGame {
           if (!source) throw new Error('The Hills GLB has no usable scene.');
 
           const mounted = mountHillsWorldAsset(this.scene, source);
-          const surface = buildHillsWorldSurface(mounted.root, HILLS_WORLD_TARGET);
           this.hillsWorldAsset = mounted.root;
           this.hillsWorldAssetMetrics = mounted.metrics;
+          const surface = buildHillsWorldSurface(mounted.root, HILLS_WORLD_TARGET);
           this.applyHillsWorldSurface(surface);
         } catch (error) {
+          if (this.hillsWorldAsset) {
+            this.scene.remove(this.hillsWorldAsset);
+            disposeObjectTree(this.hillsWorldAsset);
+            this.hillsWorldAsset = null;
+          }
+          this.hillsWorldSurface = null;
           this.hillsWorldModelState = 'failed';
           loadingScreen?.classList.add('error');
           if (loadingTitle) loadingTitle.textContent = 'The Hills map could not be prepared';
@@ -1431,9 +1439,6 @@ class FrogWizardGame {
   }
 
   findFireballImpact(start, end) {
-    const midX = (start.x + end.x) * 0.5;
-    const midZ = (start.z + end.z) * 0.5;
-    const searchRange = Math.hypot(end.x - start.x, end.z - start.z) * 0.5 + 2.5;
     const colliders = [];
 
     for (const prop of this.props) {
@@ -1832,7 +1837,6 @@ class FrogWizardGame {
     if(!position||!range||!this.player)return;
     const x=Math.round(this.player.position.x);
     const z=Math.round(this.player.position.z);
-    const distance=Math.hypot(this.player.position.x,this.player.position.z);
     position.textContent='X '+x.toLocaleString('en-US')+' m  ·  Z '+z.toLocaleString('en-US')+' m';
     range.textContent='THE HILLS · '+Math.round(HILLS_WORLD_TARGET.maxX-HILLS_WORLD_TARGET.minX)+' × '+Math.round(HILLS_WORLD_TARGET.maxZ-HILLS_WORLD_TARGET.minZ)+' m map';
   }
@@ -2251,14 +2255,14 @@ function boot(){
       },
       overlook: game.siege ? {
         name: game.siegeOverlook?.name || null,
-        start: { ...SIEGE_PLAYER_START },
+        start: { ...game.siegePlayerStart },
         playerMovementRadius: SIEGE_PLAYER_MOVEMENT_RADIUS,
         terrainHeight: game.getGroundHeightAt(game.player.position.x, game.player.position.z),
         cameraAboveGround: game.camera.position.y - game.getGroundHeightAt(game.player.position.x, game.player.position.z),
         mapOffset: { ...game.siegeMapOffset },
         terrainCoverage: game.hillsWorldSurface?.coverage ?? 0,
         placement: game.hillsWorldPlacement || null,
-        playerDistance: Math.hypot(game.player.position.x - SIEGE_PLAYER_START.x, game.player.position.z - SIEGE_PLAYER_START.z)
+        playerDistance: Math.hypot(game.player.position.x - game.siegePlayerStart.x, game.player.position.z - game.siegePlayerStart.z)
       } : null,
       props: { destroyed: game.propsDestroyed, total: game.props.length },
       siege: game.siege ? {
