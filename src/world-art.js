@@ -3,6 +3,7 @@ import {
   advanceFireballCinematic,
   renderFireballCinematicOverlay
 } from './fireball-cinematic.js';
+import { HILLS_WIZARD_EYE_HEIGHT } from './hills-world.js';
 
 export function buildLighting(g){
   g.scene.background=new THREE.Color('#83d1ed');g.scene.fog=new THREE.Fog('#b9e2e8',280,760);
@@ -140,12 +141,12 @@ export function animateWorld(game, dt) {
     if (cinematic?.active) {
       advanceFireballCinematic(
         cinematic, dt,
-        player.x, player.y + 1.62, player.z,
+        player.x, player.y + HILLS_WIZARD_EYE_HEIGHT, player.z,
         game.cameraYaw, viewPitch
       );
       game.camera.position.set(
         player.x + cinematic.offsetX,
-        player.y + 1.62 + cinematic.offsetY,
+        player.y + HILLS_WIZARD_EYE_HEIGHT + cinematic.offsetY,
         player.z + cinematic.offsetZ
       );
       game.camera.rotation.order = 'YXZ';
@@ -155,7 +156,7 @@ export function animateWorld(game, dt) {
         game.camera.updateProjectionMatrix();
       }
     } else {
-      game.camera.position.set(player.x, player.y + 1.62, player.z);
+      game.camera.position.set(player.x, player.y + HILLS_WIZARD_EYE_HEIGHT, player.z);
       game.camera.rotation.order = 'YXZ';
       game.camera.rotation.set(viewPitch, game.cameraYaw, 0, 'YXZ');
       if (Math.abs(game.camera.fov - game.baseCameraFov) > .015) {
